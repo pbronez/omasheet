@@ -3,7 +3,7 @@
 This repository is its own Homebrew tap. The Homebrew copy is the one you use;
 a checkout is the one you work on. Homebrew builds from a commit pinned in
 `Formula/omasheet.rb`, never from your checkout, so nothing you do there
-reaches the installed app until you pin a new commit.
+reaches the installed app until it is on `main` and you upgrade.
 
 ## Install
 
@@ -34,18 +34,22 @@ Applications stay the Homebrew ones.
 
 ## Deploy
 
-Once the work is merged and pushed to `main`:
+Push to `main`. The "Homebrew pin" workflow then points the formula at what you
+pushed, in a commit of its own on `main`. When you want it installed:
 
 ```sh
-scripts/brew-pin                  # or scripts/brew-pin COMMIT
-git commit -m "Pin the Homebrew formula" Formula/omasheet.rb
-git push
 brew update && brew upgrade omasheet
 ```
 
-The version is the one in `Cargo.toml` followed by the number of commits, such
-as `0.1.15.721`, so every pin counts as an upgrade. To go back, revert the pin,
-push, and run `brew update && brew reinstall omasheet`.
+Nothing is installed until you run that. As the workflow commits to `main`, run
+`git pull` in your checkout before you next push from it.
 
-To try the tip of `main` without pinning it, use
-`brew install --HEAD pbronez/omasheet/omasheet`.
+The version is the one in `Cargo.toml` followed by the number of commits, such
+as `0.1.15.721`, so every pin counts as an upgrade. The pin does not wait for
+CI.
+
+To go back, revert the change itself on `main` and upgrade as usual. Reverting
+only the pin does not last, as the push that does so moves it again.
+
+The workflow runs `scripts/brew-pin`, which can also be run by hand: commit and
+push the `Formula/omasheet.rb` it changes.
