@@ -15,6 +15,11 @@ ln -sfn "$(brew --prefix)/opt/omasheet/Omasheet.app" /Applications/Omasheet.app
 
 It builds from source, against Homebrew's Qt.
 
+Homebrew loads a formula from someone's own tap only once you trust it.
+Installing it by its full name, as above, trusts this one formula, including
+later versions of it. If Homebrew still refuses to load it, run
+`brew trust --formula pbronez/omasheet/omasheet` first.
+
 If you used `install.sh` before, remove what it installed first:
 `/Applications/Omasheet.app` and `/usr/local/bin/omasheet`.
 
