@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Pin Formula/omasheet.rb to a commit that is on GitHub, which is what
+# `brew upgrade omasheet` then installs. See docs/homebrew.md.
+#
+#   scripts/brew-pin [COMMIT]    (default: origin/main)
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+REPO="pbronez/omasheet"
+FORMULA="Formula/omasheet.rb"
+
+git fetch --quiet origin main
+if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
+  echo "This clone is shallow, so its commits cannot be counted: git fetch --unshallow" >&2
+  exit 1
+fi
+
+COMMIT=$(git rev-parse --verify "${1:-origin/main}^{commit}")
+# On main, so the count below only ever goes up and brew sees an upgrade.
+git merge-base --is-ancestor "$COMMIT" origin/main \
+  || { echo "$COMMIT is not on origin/main: merge and push it first" >&2; exit 1; }
+
+# The version in Cargo.toml, then the number of commits.
+CARGO=$(git show "$COMMIT:Cargo.toml" | sed -n '/^\[workspace\.package\]/,/^\[workspace\.dependencies\]/s/^version = "\(.*\)"/\1/p')
+VERSION="$CARGO.$(git rev-list --count "$COMMIT")"
+
+URL="https://github.com/$REPO/archive/$COMMIT.tar.gz"
+TARBALL=$(mktemp)
+trap 'rm -f "$TARBALL"' EXIT
+curl -fsSL -o "$TARBALL" "$URL"
+SHA=$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)
+
+# perl, as sed -i differs between macOS and Linux.
+URL="$URL" VERSION="$VERSION" SHA="$SHA" perl -pi -e '
+  s|^  url ".*"|  url "$ENV{URL}"|;
+  s|^  version ".*"|  version "$ENV{VERSION}"|;
+  s|^  sha256 ".*"|  sha256 "$ENV{SHA}"|;
+' "$FORMULA"
+
+echo "$FORMULA is now $VERSION ($COMMIT)"
