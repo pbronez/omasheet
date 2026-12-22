@@ -1,0 +1,49 @@
+# Pins Formula/omasheet.rb to what was just pushed to main, so that
+# `brew upgrade omasheet` installs it. See docs/homebrew.md.
+name: Homebrew pin
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, so two pushes close together do not both move the pin.
+concurrency:
+  group: brew-pin
+
+jobs:
+  pin:
+    # The formula is this fork's own.
+    if: github.repository == 'pbronez/omasheet' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # pushes the pin to main
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0 # the version counts the commits
+
+      # A push made with this token starts no workflow, so this cannot loop.
+      - name: Pin and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch --quiet origin main
+            git reset --quiet --hard origin/main
+            scripts/brew-pin
+            if git diff --quiet -- Formula/omasheet.rb; then
+              exit 0
+            fi
+            version=$(sed -n 's/^  version "\(.*\)"/\1/p' Formula/omasheet.rb)
+            git commit --quiet -m "Pin the Homebrew formula to $version" Formula/omasheet.rb
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "main moved while pinning (attempt $attempt): starting again from its tip"
+          done
+          exit 1
