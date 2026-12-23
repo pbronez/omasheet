@@ -26,16 +26,16 @@ fn the_same_results_as_the_engine() {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
+        // Rows picked at random differ each time.
+        if text.contains("rand()") {
+            continue;
+        }
         let folder = examples().to_string_lossy().into_owned();
         let book = Workbook::new(text.clone(), Some(folder), None).unwrap();
         let mut doc = Document::with_style(&text, Style::ISO);
         doc.set_base(examples());
         assert_eq!(book.text().unwrap(), text, "{path:?} opens unchanged");
         for (s, sheet) in book.state().sheets.iter().enumerate() {
-            // Its rows are picked at random each time.
-            if sheet.name == "Sample" {
-                continue;
-            }
             let ours = book.rows(s as u32, 0, sheet.rows).unwrap().rows;
             let theirs = doc.rows(s, 0, sheet.rows as usize);
             assert_eq!(ours.len(), theirs.len(), "{path:?} {}", sheet.name);
