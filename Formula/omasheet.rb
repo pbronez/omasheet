@@ -2,9 +2,9 @@ class Omasheet < Formula
   desc "Plain-text spreadsheet with SI units, exact arithmetic and typed columns"
   homepage "https://github.com/pbronez/omasheet"
   # url, version and sha256 are rewritten by scripts/brew-pin.
-  url "https://github.com/pbronez/omasheet/archive/508cdaa8582be67f992479b24ffc49110d106945.tar.gz"
-  version "0.1.15.728"
-  sha256 "dac103ff0758373ca09f505317520cef3572f80c62336951f9a86e1bc7437b8d"
+  url "https://github.com/pbronez/omasheet/archive/98f5f34a8d274662a8475164a69969207ecb68e6.tar.gz"
+  version "0.1.15.731"
+  sha256 "42609d2f03ab6e4a5544c451512dd180ca6ab34d8c84da6cb70f9b9d7a583901"
   license "MIT"
   head "https://github.com/pbronez/omasheet.git", branch: "main"
 
