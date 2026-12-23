@@ -51,8 +51,17 @@ jobs:
           time cargo build --release --target aarch64-apple-ios
           ls -l target/aarch64-apple-ios/release/*.dylib
           gzip -9 -c target/aarch64-apple-ios/release/libprobe.dylib | wc -c
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sw_vers; xcodebuild -version; sysctl -n machdep.cpu.brand_string
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          rustc --version
       - name: Run the existing tests in the iPad simulator
-        if: always()
         run: |
           xcrun simctl list devices available | grep -E 'iPad|--' | head -20
           ID=$(xcrun simctl list devices available | grep iPad | tail -1 | grep -oE '[0-9A-F-]{36}')
@@ -60,8 +69,17 @@ jobs:
           export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn $ID"
           cargo test --no-fail-fast --target aarch64-apple-ios-sim -p omasheet-omx -p omasheet-engine -p omasheet-md -p omasheet-plot -p omasheet-interop 2>&1 | tee test.log | tail -150
           grep -E '^test result' test.log
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sw_vers; xcodebuild -version; sysctl -n machdep.cpu.brand_string
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          rustc --version
       - name: The same tests on the Mac, to compare
-        if: always()
         run: |
           cargo test --no-fail-fast -p omasheet-omx -p omasheet-engine -p omasheet-md -p omasheet-plot -p omasheet-interop 2>&1 | tee mac.log | tail -60
           grep -E '^test result' mac.log
