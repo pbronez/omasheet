@@ -7,6 +7,16 @@ Throwaway code for [issue 31](https://github.com/pbronez/omasheet/issues/31), no
 | `engine` | Rust crate over `Document`, exported to Swift with UniFFI. Its own workspace, so the main one is unchanged. |
 | `bindgen` | Generates the Swift interface. |
 | `OmasheetKit` | Swift package. `OmasheetKit` is the link to the engine, with no interface. `OmasheetGrid` is shared by the native grids. |
+| `App` | The apps: `Mac` in AppKit, `Mobile` in UIKit for iPad, iPhone and Mac Catalyst, and `Shared`. |
+
+## Run the apps
+
+Build the engine as below, then open `apple/App/Omasheet.xcodeproj`.
+
+- **Mac:** scheme `OmasheetMac`.
+- **iPad, iPhone, or the iPad app on the Mac:** scheme `OmasheetMobile`. For a real device, choose your team under Signing & Capabilities, and use the Release configuration to time it.
+
+View > Time Scrolling and Edits measures the open file, on an iPad with a keyboard too. As launch arguments, a path to an `.omx` file opens it, `--plots` shows the plots, and `--bench` runs the timings. On the Mac, `--self-test <folder>` does the task from the issue by sending events to its own window. It changes the open file, so give it a copy of a file like the one the test expects.
 
 ## Use the engine from Swift
 
