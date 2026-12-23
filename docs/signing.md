@@ -60,6 +60,60 @@ Access and remove `codesign` under Access Control.
 
 ## Giving it to other people
 
-The signed app is for your own Macs. On another Mac, a downloaded copy also has to be
+On another Mac, a downloaded copy also has to be
 [notarized](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
-by Apple, or macOS will refuse to open it. The script does not do that yet.
+by Apple, or macOS will refuse to open it. Apple checks it for malicious software,
+usually within minutes.
+
+Apple needs to know who is asking. In App Store Connect, under
+[Users and Access > Integrations](https://appstoreconnect.apple.com/access/integrations/api),
+make a **team key** with the Developer role. The Account Holder may have to request
+access there first. Download the key, a `.p8` file, which Apple offers only once, and
+note its key ID and the issuer ID above the list. Then save them in your keychain under a
+name, here `omasheet`:
+
+```sh
+xcrun notarytool store-credentials omasheet --key AuthKey_KEYID.p8 --key-id KEYID --issuer ISSUER
+```
+
+From then on, after `macos/sign`:
+
+```sh
+macos/notarize --keychain-profile omasheet
+```
+
+That leaves `macos/dist/signed/omasheet-macos-arm64.zip` (or `x86_64`), ready to share.
+
+## Signed releases from GitHub
+
+The "Mac release" workflow does all of this on each push to `main`: it builds the app
+for Apple silicon, signs and notarizes it, waits for the tests, and publishes the zip as a
+prerelease such as `mac-0.1.15.731`. If any step fails, nothing is published. It is off
+until you turn it on:
+
+1. **Export the certificate.** In Keychain Access, under My Certificates, export your
+   Developer ID Application certificate as a `.p12` file, with a strong password.
+2. **Make the environment.** In the repository's Settings > Environments, add
+   `mac-signing`. Under Deployment branches and tags, choose Selected branches and tags and
+   add `main`, so that no other branch can reach the secrets.
+3. **Add the secrets** to that environment, from a clone of the repository. The commands
+   without a file ask for the value:
+
+   ```sh
+   base64 -i certificate.p12 | gh secret set MACOS_CERTIFICATE --env mac-signing
+   gh secret set MACOS_CERTIFICATE_PASSWORD --env mac-signing
+   base64 -i ~/.config/omasheet/signing.provisionprofile | gh secret set MACOS_PROFILE --env mac-signing
+   gh secret set NOTARY_KEY --env mac-signing < AuthKey_KEYID.p8
+   gh secret set NOTARY_KEY_ID --env mac-signing
+   gh secret set NOTARY_ISSUER_ID --env mac-signing
+   ```
+
+   In a fork, `gh` may pick the original repository, so add `--repo OWNER/omasheet`.
+4. **Delete** the `.p12` file. Keep the `.p8` somewhere safe or delete it too: you can
+   always make another.
+5. **Turn it on:** `gh variable set MAC_RELEASES --body true`. The next push to `main` is
+   released, or run the workflow by hand from the Actions tab.
+
+Anyone with the certificate can sign software as you, and whatever reaches `main` is
+signed, so take care over who can push there. If the certificate leaks,
+[ask Apple to revoke it](https://developer.apple.com/support/certificates/).

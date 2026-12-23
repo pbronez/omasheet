@@ -76,8 +76,9 @@ while read -r rp; do
   install_name_tool -delete_rpath "$rp" "$APP/Contents/MacOS/omasheet"
 done < <(otool -l "$APP/Contents/MacOS/omasheet" | awk '/LC_RPATH/{f=1} f&&/ path /{print $2; f=0}' | grep -E '^/(opt/homebrew|usr/local)')
 
-# Some plugins look for their frameworks by the app's own rpath.
-if ! otool -l "$APP/Contents/MacOS/omasheet" | grep -qE ' path @(executable|loader)_path/\.\./Frameworks '; then
+# Some plugins look for their frameworks by the app's own rpath. (Not grep -q:
+# it stops reading early, and pipefail can take that for a failure.)
+if ! otool -l "$APP/Contents/MacOS/omasheet" | grep -E ' path @(executable|loader)_path/\.\./Frameworks ' >/dev/null; then
   install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/omasheet"
 fi
 

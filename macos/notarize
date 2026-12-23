@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Have Apple notarize the app macos/sign made, so that other Macs open a
+# downloaded copy. See docs/signing.md for the credentials it takes.
+#
+#   macos/notarize NOTARYTOOL-OPTION...
+#
+# The options say who you are, and go to notarytool as they are, such as
+# --keychain-profile omasheet.
+#
+# Takes macos/dist/signed/Omasheet.app, attaches Apple's ticket to it, and
+# leaves macos/dist/signed/omasheet-macos-<arch>.zip.
+
+set -euo pipefail
+
+fail() { echo "macos/notarize: $*" >&2; exit 1; }
+
+[[ $# -gt 0 ]] || fail "give notarytool's credentials, such as --keychain-profile omasheet: see docs/signing.md"
+
+SIGNED=$(cd "$(dirname "$0")/.." && pwd)/macos/dist/signed
+APP=$SIGNED/Omasheet.app
+ZIP=$SIGNED/omasheet-macos-$(uname -m).zip
+[[ -d $APP ]] || fail "$APP is not there: run macos/build and macos/sign first"
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+rm -f "$ZIP"
+ditto -c -k --keepParent "$APP" "$WORK/Omasheet.zip"
+
+# Apple usually takes minutes, but gives no upper limit. Not every notarytool
+# fails when Apple says no, so go by the status it reports.
+echo "Sending the app to Apple, and waiting for the answer"
+RESULT=$WORK/result.json
+xcrun notarytool submit "$WORK/Omasheet.zip" "$@" --wait --timeout 1h --output-format json > "$RESULT" || true
+STATUS=$(plutil -extract status raw -o - "$RESULT" 2>/dev/null) || STATUS=
+if [[ $STATUS != Accepted ]]; then
+  cat "$RESULT" >&2
+  if ID=$(plutil -extract id raw -o - "$RESULT" 2>/dev/null); then
+    xcrun notarytool log "$ID" "$@" >&2 || true
+  fi
+  fail "Apple did not notarize the app"
+fi
+
+# The ticket goes in the app, as a zip cannot hold one, so zip it afterwards.
+xcrun stapler staple "$APP"
+xcrun stapler validate "$APP"
+codesign --verify --deep --strict "$APP" || fail "the signature does not verify"
+spctl --assess --type execute --verbose=2 "$APP" || fail "macOS would refuse to open the app"
+
+ditto -c -k --keepParent "$APP" "$ZIP"
+echo "Notarized: $ZIP"
