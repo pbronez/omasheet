@@ -101,6 +101,17 @@ final class SheetViewController: UIViewController, UITextFieldDelegate {
         update(.state)
         grid.becomeFirstResponder()
         if CommandLine.arguments.contains("--plots"), plotHost == nil { togglePlots() }
+        if let at = CommandLine.arguments.firstIndex(of: "--picture"), CommandLine.arguments.count > at + 1 {
+            let file = URL(filePath: CommandLine.arguments[at + 1])
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(4))
+                guard let window = self?.view.window else { return }
+                let png = UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                try? png.write(to: file)
+            }
+        }
         if CommandLine.arguments.contains("--bench"), bench == nil {
             Task { try? await Task.sleep(for: .seconds(1)); runBench() }
         }

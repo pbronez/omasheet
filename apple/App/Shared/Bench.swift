@@ -65,6 +65,8 @@ final class Bench: NSObject {
         var (totals, engines) = ([Double](), [Double]())
         for n in 0..<10 {
             model.select(.init(n, 0))
+            // After the scroll, the first rows may have to be fetched again.
+            for _ in 0..<500 where model.cell(.init(n, 0)) == nil { try? await Task.sleep(for: .milliseconds(2)) }
             guard let source = model.cell(.init(n, 0))?.source else { continue }
             let before = model.state.revision
             model.edit(replacingWith: source == "1" ? "2" : "1")
