@@ -41,6 +41,9 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
   const [plot, setPlot] = React.useState<string>();
   const [selection, setSelection] = React.useState<GridSelection>(() => selected([0, 0]));
   const [editing, setEditing] = React.useState<Editing>();
+  // What the mouse picks for a formula. The grid measures a drag from its
+  // selection, so it must be told, though the cell being typed in stays put.
+  const [picked, setPicked] = React.useState<GridSelection>();
   const [refs, setRefs] = React.useState<RefBox[]>([]);
   const [widths, setWidths] = React.useState<Record<string, number>>({});
   const [note, setNote] = React.useState("");
@@ -76,7 +79,14 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
   // ---- Changes
 
   const lastEdit = React.useRef({ total: 0, engine: 0 });
-  const change = async (act: () => Promise<Edited>) => {
+  // Every change asked for so far, for a save to wait for.
+  const changes = React.useRef<Promise<unknown>>(Promise.resolve());
+  const change = (act: () => Promise<Edited>) => {
+    const done = make(act);
+    changes.current = Promise.all([changes.current, done]);
+    return done;
+  };
+  const make = async (act: () => Promise<Edited>) => {
     const start = performance.now();
     try {
       const done = await act();
@@ -84,7 +94,8 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
         setState(done.state);
         changed(done.state);
         await pages.show(done.state.revision);
-        await new Promise(requestAnimationFrame);
+        // A hidden window draws no frames, and a save waits for this.
+        await Promise.race([new Promise(requestAnimationFrame), new Promise(done => setTimeout(done, 100))]);
         lastEdit.current = { total: performance.now() - start, engine: done.milliseconds };
         const engine = done.milliseconds ? `, ${Math.round(done.milliseconds)} in the engine` : "";
         setNote(`Edit shown after ${Math.round(performance.now() - start)} ms${engine}`);
@@ -120,6 +131,20 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
     }
   };
 
+  // WebKit lets ⌘V through to a page that isn't in a text field only if asked.
+  React.useEffect(() => {
+    const allow = (e: Event) => { if (root.current?.contains(document.activeElement) && document.activeElement?.tagName !== "INPUT") e.preventDefault(); };
+    document.addEventListener("beforepaste", allow);
+    return () => document.removeEventListener("beforepaste", allow);
+  }, []);
+
+  const paste = ([column, row]: readonly [number, number], values: readonly (readonly string[])[]) => {
+    if (on?.readOnly) return setNote(on.readOnly);
+    // The engine sets one cell at a time, so a block would be many steps to undo.
+    if (values.length !== 1 || values[0]!.length !== 1) return setNote("Only one cell can be pasted for now.");
+    void change(() => backend.setCell(sheet, [row, column], values[0]![0]!));
+  };
+
   const cancel = () => {
     setEditing(undefined);
     setRefs([]);
@@ -128,7 +153,7 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
 
   React.useImperativeHandle(ref, () => ({
     async run(command) {
-      if (command === "commit") return commit();
+      if (command === "commit") { await commit(); await changes.current; return; }
       if (command === "reload") {
         cancel();
         const s = await backend.state();
@@ -142,7 +167,7 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
     },
   }));
 
-  React.useEffect(() => typing(!!editing), [!!editing]);
+  React.useEffect(() => { typing(!!editing); setPicked(undefined); }, [!!editing]);
 
   /** The same scrolls and edits as `Bench.swift` in the native prototype. */
   const bench = async () => {
@@ -234,12 +259,13 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
 
   const select = (next: GridSelection) => {
     const current = next.current;
-    if (!editing) return setSelection(next);
+    if (!now.current.editing) return setSelection(next);
     if (!current) return;
     if (!picking) {
       void commit().then(() => setSelection(next));
       return;
     }
+    setPicked(next);
     const { x, y, width, height } = current.range;
     const from: At = [current.cell[1], current.cell[0]];
     // The far corner from the cell where the drag began.
@@ -285,6 +311,7 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
         Math.min(Math.max(start[0] + step[0], 0), on.rows - 1),
         Math.min(Math.max(start[1] + step[1], 0), on.columns.length - 1),
       ];
+      setPicked(undefined);
       pickTo(ev.shiftKey && editing.pick ? editing.pick.from : to, to, false);
       grid.current?.scrollTo(to[1], to[0]);
     });
@@ -328,7 +355,8 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
     else if (pending && pending.at[0] === row && pending.at[1] === column) [text, ink] = [pending.text, theme.faint];
     const align = on?.columns[column]?.align;
     return {
-      kind: GridCellKind.Text, data: cell.source, displayData: text, allowOverlay: false,
+      // VoiceOver reads `data`; copying takes what was typed.
+      kind: GridCellKind.Text, data: text, displayData: text, copyData: cell.source, allowOverlay: false,
       contentAlign: align === "c" ? "center" : align === "r" || (!align && cell.numeric) ? "right" : "left",
       themeOverride: ink ? { textDark: ink } : on?.columns[column]?.bold ? { baseFontStyle: theme.boldFont } : undefined,
     };
@@ -373,14 +401,18 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
   return (
     <div ref={root} className={"og" + (touch ? " og-touch" : "")}>
       {!touch && bar}
-      <div className="og-grid">
+      {/* The grid doesn't take the keyboard when its selected cell is clicked. */}
+      <div className="og-grid" onMouseUp={() => { if (!touch && !now.current.editing) grid.current?.focus(); }}>
         {plot ? <Plot key={plot} backend={backend} name={plot} revision={state.revision} /> : on && (
           <DataEditor
             key={sheet} ref={grid} width="100%" height="100%"
             columns={columns} rows={on.rows} getCellContent={content}
-            gridSelection={selection} onGridSelectionChange={select}
+            gridSelection={editing && picked || selection} onGridSelectionChange={select}
             onVisibleRegionChanged={seen}
             onColumnResize={(c, width) => setWidths(w => ({ ...w, [c.id!]: width }))}
+            // With a mouse, a click on the selected cell only selects it, as in other spreadsheets.
+            cellActivationBehavior={touch ? "second-click" : "double-click"}
+            onPaste={(to, values) => { paste(to, values); return false; }}
             onCellActivated={() => { if (!editing) begin("cell"); }}
             onKeyDown={e => {
               if (editing) return;
@@ -422,6 +454,7 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
           <button key={s.name} aria-pressed={!plot && i === sheet} onClick={() => {
             void commit(); setPlot(undefined);
             if (i !== sheet) { setSheet(i); setSelection(selected([0, 0])); }
+            if (!touch) requestAnimationFrame(() => grid.current?.focus());
           }}>{s.name}</button>
         ))}
         {state.plots.map(p => (
@@ -438,6 +471,7 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
 function Plot({ backend, name, revision }: { backend: Backend; name: string; revision: number }) {
   const el = React.useRef<HTMLDivElement>(null);
   const [svg, setSvg] = React.useState("");
+  const [problem, setProblem] = React.useState("");
   const [size, setSize] = React.useState<[number, number]>();
   React.useEffect(() => {
     const watch = new ResizeObserver(([e]) => setSize([Math.floor(e.contentRect.width), Math.floor(e.contentRect.height)]));
@@ -448,11 +482,11 @@ function Plot({ backend, name, revision }: { backend: Backend; name: string; rev
     if (!size) return;
     let old = false;
     backend.plot(name, ...size, getComputedStyle(el.current!).color)
-      .then(s => { if (!old) setSvg(s); }, e => { if (!old) setSvg(""); console.error(e); });
+      .then(s => { if (!old) { setSvg(s); setProblem(""); } }, e => { if (!old) { setSvg(""); setProblem(String(e instanceof Error ? e.message : e)); } });
     return () => { old = true; };
   }, [backend, name, revision, size?.join()]);
   // Shown as an image, so nothing in the drawing can run in the page.
-  return <div ref={el} className="og-plot">{svg && <img alt={`Plot ${name}`} src={"data:image/svg+xml," + encodeURIComponent(svg)} />}</div>;
+  return <div ref={el} className="og-plot">{problem || svg && <img alt={`Plot ${name}`} src={"data:image/svg+xml," + encodeURIComponent(svg)} />}</div>;
 }
 
 /** The grid draws on a canvas, so it needs the page's colors as values. */
