@@ -175,11 +175,13 @@ jobs:
             --title "Mac build ${TAG#mac-}" \
             --notes "Signed and notarized, for Macs with Apple silicon. Built from $COMMIT."
 
-  # A job that waited too long for a Mac counts as cancelled. A run cannot
-  # start itself again, so have the other workflow do it.
+  # A run cannot start itself again, so when this one published nothing, have
+  # the other workflow look at why, and do it if a job never got a Mac. That is
+  # not told apart here: `needs` calls such a job "abandoned", which is not in
+  # GitHub's documentation.
   again:
     needs: [plan, build, sign, publish]
-    if: always() && contains(needs.*.result, 'cancelled')
+    if: always() && needs.plan.outputs.tag && needs.publish.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
