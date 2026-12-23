@@ -1,0 +1,176 @@
+# Builds, signs and notarizes the Mac app on each push to main, and publishes
+# it as a prerelease. Off until the repository variable MAC_RELEASES is true.
+# See docs/signing.md for the variable and the secrets.
+name: Mac release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time and in order. Of the pushes that wait, GitHub keeps the last.
+concurrency:
+  group: mac-release
+
+jobs:
+  plan:
+    if: vars.MAC_RELEASES == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version counts the commits
+
+      # Homebrew's files are not in the app, so a commit that changed nothing
+      # else is not a new version. No tag means there is nothing to release.
+      - name: Choose the commit and version
+        id: plan
+        run: |
+          commit=$(git log --first-parent -1 --format=%H -- . ':(exclude)Formula' ':(exclude)Casks')
+          cargo=$(git show "$commit:Cargo.toml" | sed -n '/^\[workspace\.package\]/,/^\[workspace\.dependencies\]/s/^version = "\(.*\)"/\1/p')
+          tag="mac-$cargo.$(git rev-list --count "$commit")"
+          newest=$({ echo "$tag"; git tag --list 'mac-*'; } | sort -V | tail -n 1)
+          if [[ -n $(git tag --list "$tag") || $newest != "$tag" ]]; then
+            echo "$tag is not newer than what is released: nothing to do" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Releasing $commit as $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  # Runs other people's code (Homebrew, crates), so it has no secrets.
+  build:
+    needs: plan
+    if: needs.plan.outputs.tag
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      # As in package.yml, which says why.
+      - run: |
+          brew install qt || {
+            brew list --formula | grep '^python@' | xargs -n1 brew link --overwrite
+            brew install qt
+          }
+      - run: macos/build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned
+          path: macos/dist/omasheet-macos-arm64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that sees the certificate. Its actions are pinned to commits.
+  sign:
+    needs: [plan, build]
+    runs-on: macos-15
+    timeout-minutes: 90
+    environment: mac-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          fetch-depth: 0 # macos/sign counts the commits
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: macos/dist
+
+      # A keychain of its own, which codesign may use without a prompt that
+      # nobody would answer. The machine is thrown away afterwards.
+      - name: Set up the certificate
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_PROFILE: ${{ secrets.MACOS_PROFILE }}
+        run: |
+          for name in MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD MACOS_PROFILE; do
+            [[ -n ${!name} ]] || { echo "::error::The secret $name is not set in the mac-signing environment"; exit 1; }
+          done
+          umask 077
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(openssl rand -hex 24)
+          printf '%s' "$MACOS_CERTIFICATE" | base64 -D > "$RUNNER_TEMP/certificate.p12"
+          printf '%s' "$MACOS_PROFILE" | base64 -D > "$RUNNER_TEMP/signing.provisionprofile"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -f pkcs12 -P "$MACOS_CERTIFICATE_PASSWORD" -k "$keychain" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+
+      - name: Sign
+        timeout-minutes: 20
+        run: |
+          ditto -x -k macos/dist/omasheet-macos-arm64.zip macos/dist
+          macos/sign "$RUNNER_TEMP/signing.provisionprofile"
+
+      - name: Notarize
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          for name in NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            [[ -n ${!name} ]] || { echo "::error::The secret $name is not set in the mac-signing environment"; exit 1; }
+          done
+          umask 077
+          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          macos/notarize --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: macos/dist/signed/omasheet-macos-arm64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [plan, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write # makes the release
+      actions: read # looks up the tests
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      COMMIT: ${{ needs.plan.outputs.commit }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - name: Wait for the tests to pass
+        run: |
+          while :; do
+            run=$(gh run list --workflow ci.yml --event push --branch main --commit "$COMMIT" --limit 1 \
+              --json status,conclusion,url --jq '.[0] // empty | "\(.status) \(.conclusion) \(.url)"')
+            case $run in
+              "completed success "*) echo "$run"; break ;;
+              "completed "*) echo "::error::The tests did not pass, so this is not released: $run"; exit 1 ;;
+              "") echo "::error::The tests never ran on $COMMIT, so it is not released"; exit 1 ;;
+            esac
+            echo "Waiting: $run"
+            sleep 30
+          done
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed
+
+      # A release made with this token starts no workflow, so package.yml and
+      # release-card.yml leave it alone. As a prerelease it is never "latest",
+      # which is what install.sh fetches.
+      - name: Publish
+        run: |
+          gh release create "$TAG" omasheet-macos-arm64.zip --prerelease --target "$COMMIT" \
+            --title "Mac build ${TAG#mac-}" \
+            --notes "Signed and notarized, for Macs with Apple silicon. Built from $COMMIT."
