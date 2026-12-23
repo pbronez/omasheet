@@ -51,7 +51,7 @@ Omasheet already has the right model. A note’s `omx` blocks and `{{ }}` values
 - A changed input updates every dependent block and sentence.
 - One block can use a total from another, so nothing is retyped.
 - A table with one formula per column replaces repeated lines and copied versions.
-- The engine can be built into a plugin at about 3.4 MB and [calculates correctly outside Obsidian](https://github.com/pbronez/omasheet/issues/7#issuecomment-7960808418). It has not yet run on a phone.
+- The engine can be built into a plugin at about 3.4 MB and [calculates correctly outside Obsidian](https://github.com/pbronez/omasheet/issues/7#issuecomment-7960808418). It also runs in Obsidian on a Mac and an iPhone.
 
 **Gaps to close**
 
@@ -69,7 +69,7 @@ Omasheet already has the right model. A note’s `omx` blocks and `{{ }}` values
 2. **Make quoting the easy path.** Typing `{{` should offer the names in the note. This is the plugin’s main advantage over retyping.
 3. **Never show a wrong number quietly.** Every result is current, visibly waiting or visibly failed, never stale. A mistake breaks only what depends on it, with an error that says what to fix.
 4. **Keep the note as the only source.** The plugin displays results and never writes them into the note. Without the plugin, a note is still readable text.
-5. **Use one built-in engine on every device.** The same engine on Mac and iPhone means the same answers, no separate install and no saved results to keep in sync. The desktop app remains the place for large data files and grid editing. *This depends on a test on a real iPhone.*
+5. **Use one built-in engine on every device.** The same engine on Mac and iPhone means the same answers, no separate install and no saved results to keep in sync. The desktop app remains the place for large data files and grid editing. *A test plugin gave the same answers on both.*
 6. **Later, accept more of what people type.** Commas in numbers, a space before a currency, and pasted spaces should work or produce a message that says what to write. Changes to the language belong upstream.
 7. **Use tables for repetition and versions.** Teach this with examples instead of adding a scenarios feature. Edit larger tables in the Omasheet app, which will open notes directly.
 
@@ -116,6 +116,8 @@ A quick experiment with the first approach kept unrelated results alive, but exp
 
 **First result:** in desktop Obsidian, a throwaway plugin showed the right values in both views, including in lists, callouts, tables and embedded notes. Known exceptions are footnotes in Reading view, `|>` inside a table in editing view, and `{{` inside LaTeX math. In editing view, asterisks in expressions can also turn nearby words italic.
 
+**Second result:** the built-in engine works in Obsidian on a Mac and an iPhone, including offline. A 5,000-row sheet took 33 ms on the Mac and 113 ms on the iPhone. Editing needs work: with the block rendered on the iPhone, trying to edit it dismissed the keyboard, so the input could only be changed in source mode.
+
 ## Test cases for the first version
 
 All names and numbers are invented. “Today” is what Omasheet 0.1.15 does with an equivalent note, outside Obsidian.
@@ -136,7 +138,7 @@ All names and numbers are invented. “Today” is what Omasheet 0.1.15 does wit
 | 12 | Pasted `1,000`, `1000 USD` and a non-breaking space | None | Later version: accepted, or a message that says what to write | Three errors, none of which gives the fix |
 | 13 | The same name in two blocks | None | An error that names both places | Error at the second place only |
 | 14 | Case 1 with the plugin turned off | None | Still readable, with no damaged text | Not tested in Obsidian |
-| 15 | Case 1 on an iPhone, offline | Growth to 20% by touch, then reopen | \$74,000 | Not tested |
+| 15 | Case 1 on an iPhone, offline | Growth to 20% by touch, then reopen | \$74,000 | Correct in a test plugin, but the edit needs source mode; reopening not tested |
 | 16 | A note with no block, only 150 × 8 in a sentence | 8 to 10 | 1,200 → 1,500 | Works |
 | 17 | One foot plus twelve inches in a sentence | None | 2 ft | Shown as `1.9999999999999998e0ft` |
 | 18 | Inline values containing Markdown symbols, in sentences, lists, headings, callouts and tables | None | Same value in Reading view and editing view | Works in a test plugin on desktop, apart from `\|>` in a table in editing view |
@@ -147,4 +149,4 @@ All names and numbers are invented. “Today” is what Omasheet 0.1.15 does wit
 - **Private vault:** one person’s habits, reported as patterns only. They show a real workflow, not how common it is.
 - **Public reports:** individual accounts of specific versions. Some faults may since be fixed.
 - **Omasheet tests:** run on commit `c3f0b63`, using a build of the engine made for plugins. It leaves out support for external data files.
-- **Obsidian itself:** inline values were tried in desktop Obsidian 1.15.1 on Linux with a throwaway plugin. Nothing else has been tried inside the app, and nothing on a Mac or phone.
+- **Obsidian itself:** two throwaway plugins were tried in version 1.15.1. The engine ran on one Mac and one iPhone. Inline values were tried only on desktop Linux.
