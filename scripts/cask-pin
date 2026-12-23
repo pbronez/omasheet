@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Point Casks/omasheet-app.rb at a signed Mac release, which is what
+# `brew upgrade omasheet-app` then installs. The "Mac release" workflow runs
+# this after each release. See docs/homebrew.md.
+#
+#   scripts/cask-pin TAG    (such as mac-0.1.15.747)
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+CASK="Casks/omasheet-app.rb"
+TAG=${1:?give the tag of a release, such as mac-0.1.15.747}
+VERSION=${TAG#mac-}
+[[ $VERSION =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo "$TAG is not the tag of a Mac release" >&2; exit 1; }
+
+# Never back to an older version, as when an old run is started again.
+PINNED=$(sed -n 's/^  version "\(.*\)"/\1/p' "$CASK")
+if [[ $(printf '%s\n' "$PINNED" "$VERSION" | sort -V | tail -n 1) == "$PINNED" ]]; then
+  echo "$CASK already installs $PINNED"
+  exit 0
+fi
+
+ZIP=$(mktemp)
+trap 'rm -f "$ZIP"' EXIT
+curl -fsSL -o "$ZIP" "https://github.com/pbronez/omasheet/releases/download/$TAG/omasheet-macos-arm64.zip"
+SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
+
+# perl, as sed -i differs between macOS and Linux.
+VERSION="$VERSION" SHA="$SHA" perl -pi -e '
+  s|^  version ".*"|  version "$ENV{VERSION}"|;
+  s|^  sha256 ".*"|  sha256 "$ENV{SHA}"|;
+' "$CASK"
+
+echo "$CASK is now $VERSION"
