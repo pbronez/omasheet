@@ -66,7 +66,7 @@ jobs:
           cargo test --no-fail-fast -p omasheet-omx -p omasheet-engine -p omasheet-md -p omasheet-plot -p omasheet-interop 2>&1 | tee mac.log | tail -60
           grep -E '^test result' mac.log
   qt:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -74,9 +74,10 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup target add aarch64-apple-ios
           pipx install aqtinstall
-          V=$(aqt list-qt mac ios | tr ' ' '\n' | grep '^6' | tail -1); echo "Qt $V"
-          aqt install-qt mac desktop $V -O $HOME/Qt || true
-          aqt install-qt mac ios $V -O $HOME/Qt -m qtwebview || aqt install-qt mac ios $V -O $HOME/Qt
+          for V in 6.12.0 6.11.1 6.11.0 6.10.1; do
+            aqt install-qt mac ios $V -O $HOME/Qt --autodesktop -m qtwebview && break
+          done
+          echo "Qt $V"
           ls $HOME/Qt/$V; chmod +x $HOME/Qt/$V/ios/bin/* || true
           echo "QMAKE=$HOME/Qt/$V/ios/bin/qmake" >> $GITHUB_ENV
       - name: Build today's Qt app for an iPhone, unchanged
