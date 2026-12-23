@@ -76,6 +76,14 @@ QtObject {
     // opened twice.
     function openDocument(where, fontSize) {
         var text = where.toString();
+        // Touch (issue 33): one window, so the file goes in it. It has asked
+        // about unsaved changes already.
+        if (Qt.platform.os === "ios" && docs.length > 0) {
+            var only = docs[0].windows[0];
+            only.pendingUrl = text.indexOf("://") >= 0 ? where : "file://" + encodeURI(text);
+            only.run("openUrl");
+            return docs[0];
+        }
         var file = fileType.createObject(app);
         if (text.length > 0) {
             var path = text.indexOf("://") >= 0 ? file.localPath(where) : text;
@@ -212,6 +220,12 @@ QtObject {
                 blank.windows[0].requestActivate();
                 return;
             }
+            // Unsaved work is asked about first.
+            if (Qt.platform.os === "ios" && docs.length > 0) {
+                docs[0].windows[0].pendingUrl = "file://" + encodeURI(path);
+                docs[0].windows[0].guard("openUrl");
+                return;
+            }
             openDocument(path, 0);
             return;
         }
@@ -230,9 +244,11 @@ QtObject {
         file.followTheme(Application.styleHints.colorScheme !== Qt.Light);
         if (args.length > 1)
             file.openPath(args[1]);
+        else if (Qt.platform.os === "ios")
+            file.openPath(file.samplePath());
         var doc = { file: file, windows: [] };
         docs = [doc];
-        var saved = savedWindow(file);
+        var saved = Qt.platform.os === "ios" ? null : savedWindow(file);
         if (saved === null)
             open(doc, 0, 0, 0, 0, null, null);
         else

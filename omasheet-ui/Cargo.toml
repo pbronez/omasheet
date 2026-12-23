@@ -24,5 +24,9 @@ notify = { version = "9", default-features = false, features = ["macos_fsevent"]
 [build-dependencies]
 cxx-qt-build = { version = "0.10", features = ["link_qt_object_files"] }
 
+# Prototype (issue 33): the iOS helper's own bridge.
+[target."cfg(target_os = \"macos\")".build-dependencies]
+cxx-build = "1"
+
 [target."cfg(windows)".build-dependencies]
 embed-resource = "3"

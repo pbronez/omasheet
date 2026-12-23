@@ -11,8 +11,16 @@ ApplicationWindow {
     id: win
     width: 1180
     height: 760
-    minimumWidth: 640
-    minimumHeight: 420
+    // Touch (issue 33): a phone or tablet, where a finger does what the mouse
+    // and the keys do; `phone` where there is room for one thing at a time.
+    readonly property bool touch: Qt.platform.os === "ios"
+    // For the touch files, whose own properties have these names.
+    readonly property var win_: win
+    readonly property Item gridItem: grid
+    readonly property bool phone: touch && Math.min(width, height) < 500
+    property bool touchMoving: false
+    minimumWidth: touch ? 0 : 640
+    minimumHeight: touch ? 0 : 420
     visible: true
     title: (file.modified ? "* " : "") + file.fileName + " - Omasheet"
 
@@ -111,7 +119,7 @@ ApplicationWindow {
     readonly property int fineSize: Math.max(8, Math.round(fontSize * 0.714))
     // Dialogs are set a little smaller than the file.
     readonly property int dialogSize: captionSize
-    readonly property int rowHeight: fontSize * 2
+    readonly property int rowHeight: touch ? Math.round(fontSize * 2.6) : fontSize * 2
     readonly property int headerHeight: Math.round(fontSize * 3.3)
     // Wide enough for the last row's number: a digit of the caption font is
     // about 0.62 of its size, with a font-size of room beside it.
@@ -133,7 +141,7 @@ ApplicationWindow {
         var left = rowCaretWidth - 3 - (count - depth) * levelPitch + 1;
         return left + levelButtonWidth / 2 - caretSpan / 2;
     }
-    onFontSizeChanged: { wrapTimer.restart(); Qt.callLater(function() { win.measure(); win.reveal(); }); }
+    onFontSizeChanged: { wrapTimer.restart(); Qt.callLater(function() { win.measure(); if (!win.touchMoving) win.reveal(); }); }
 
     function zoom(step) {
         fontSize = step === 0 ? baseFontSize : Math.max(8, Math.min(40, fontSize + step));
@@ -148,7 +156,7 @@ ApplicationWindow {
     // Qt has no "monospace" alias on macOS, where the name falls through to
     // a proportional face; Menlo ships with every Mac. Nor on Windows, where
     // it can land on a symbol face; Consolas ships with every Windows.
-    readonly property string monoFamily: Qt.platform.os === "osx" ? "Menlo"
+    readonly property string monoFamily: Qt.platform.os === "osx" || touch ? "Menlo"
         : Qt.platform.os === "windows" ? "Consolas" : "monospace"
     font.family: monoFamily
     font.pixelSize: fontSize
@@ -545,7 +553,7 @@ ApplicationWindow {
     readonly property int previewWidth: Math.max(fontSize * 18, Math.min(plotShare * width, width))
     // The share of the window the plot pane takes: half until the divider
     // is dragged, and kept as the window is resized.
-    property real plotShare: 0.5
+    property real plotShare: phone ? 1 : 0.5
     // The settings pane beside it, of a width of its own, and closed on every open, until it is
     // opened. It is made of the plots' width, not added to it.
     property bool showPlotSettings: false
@@ -1308,7 +1316,7 @@ ApplicationWindow {
     property real restX: 0
     // Once a sideways scroll is over, go on to a stop, the way it was going.
     function snapX() {
-        if (hflick.moving || hbar.pressed || colDrag !== null || editing)
+        if (hflick.moving || touchMoving || hbar.pressed || colDrag !== null || editing)
             return;
         var to = colStops.length > 0 ? stopNear(hflick.contentX, hflick.contentX > restX)
             : Math.max(0, Math.min(hflick.contentX, hflick.contentWidth - hflick.width));
@@ -5247,7 +5255,18 @@ ApplicationWindow {
     ColumnLayout {
         parent: root
         anchors.fill: parent
+        // Clear of the on-screen keyboard.
+        anchors.bottomMargin: win.touch && Qt.inputMethod.visible
+            ? Math.max(0, Qt.inputMethod.keyboardRectangle.height - win.SafeArea.margins.bottom) : 0
+        onHeightChanged: if (win.touch && win.editing) Qt.callLater(win.reveal)
         spacing: 0
+
+        Loader {
+            active: win.touch
+            visible: active
+            Layout.fillWidth: true
+            sourceComponent: TouchBar { win: win_; file: win.file; grid: gridItem }
+        }
 
         // The entry box: the source of the current cell.
         Rectangle {
@@ -5281,6 +5300,7 @@ ApplicationWindow {
                     selectByMouse: true
                     selectionColor: win.accentColor
                     clip: true
+                    visible: !win.touch
                     Layout.maximumWidth: 260
                     Layout.alignment: Qt.AlignVCenter
                     rightPadding: 6
@@ -5327,7 +5347,9 @@ ApplicationWindow {
                     text: reference + (win.sheet.isConsts ? "" : mark)
                     color: win.mutedColor
                     font: win.font
-                    Layout.minimumWidth: 150
+                    Layout.minimumWidth: win.phone ? 0 : 150
+                    Layout.maximumWidth: win.phone ? win.width * 0.35 : -1
+                    visible: !(win.phone && win.editor !== null)
                     Layout.alignment: Qt.AlignVCenter
                     // Selectable, to copy part of it: a click with no drag
                     // copies the whole reference, and goes back to the cells.
@@ -5568,7 +5590,7 @@ ApplicationWindow {
                 // redo go in a box under a button of their own.
                 Row {
                     id: styleRow
-                    visible: win.canStyle
+                    visible: win.canStyle && !win.phone
                     spacing: 2
                     Layout.alignment: Qt.AlignVCenter
                     Layout.rightMargin: 6
@@ -7215,6 +7237,16 @@ ApplicationWindow {
                         }
                     }
                 }
+            }
+
+            // On a touch screen this takes every touch on the rows.
+            Loader {
+                active: win.touch
+                z: 5
+                y: win.headerHeight
+                width: hflick.width
+                height: hflick.height - win.headerHeight
+                sourceComponent: TouchPad { win: win_; rows: rowsView; across: hflick; grid: gridItem }
             }
 
             // A click beside the columns or below the rows deselects.
@@ -13547,7 +13579,7 @@ ApplicationWindow {
         id: unsavedDialog
         anchors.centerIn: parent
         modal: true
-        width: 440
+        width: Math.min(win.width - 20, 440)
         focus: true
         title: "Unsaved changes"
         standardButtons: Dialog.Save | Dialog.Discard | Dialog.Cancel

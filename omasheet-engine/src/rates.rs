@@ -210,6 +210,10 @@ pub fn load_cache() -> Option<Status> {
 /// The text of a page, by `curl`, which every system this runs on has; a
 /// connection that does not answer in a few seconds is given up.
 fn get(url: &str) -> Result<String, String> {
+    // Prototype (issue 33): iOS runs no other programs.
+    if cfg!(target_os = "ios") {
+        return Err("rates are not updated on this device".into());
+    }
     let out = Command::new("curl")
         .args(["--fail", "--silent", "--show-error", "--location"])
         .args(["--connect-timeout", "5", "--max-time", "15", url])

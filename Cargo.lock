@@ -2123,6 +2123,7 @@ name = "omasheet-ui"
 version = "0.1.15"
 dependencies = [
  "cxx",
+ "cxx-build",
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",

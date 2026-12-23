@@ -696,6 +696,9 @@ pub mod qobject {
         /// The file last opened or saved, if it is still there; empty if not.
         #[qinvokable]
         fn last_file(self: &File) -> QString;
+        /// The file a first launch on a phone opens; empty elsewhere.
+        #[qinvokable]
+        fn sample_path(self: &File) -> QString;
         /// Keep the file last opened or saved, for the next launch's Open.
         #[qinvokable]
         fn keep_last_file(self: &File, path: &QString);
@@ -1196,7 +1199,7 @@ impl qobject::File {
 
     /// Open the text of the file at `path`, and say `status` of it.
     fn read_file(mut self: Pin<&mut Self>, path: PathBuf, status: &str) -> bool {
-        match std::fs::read_to_string(&path) {
+        match read_text(&path) {
             Ok(text) => {
                 {
                     let mut rust = self.as_mut().rust_mut();
@@ -1226,7 +1229,7 @@ impl qobject::File {
 
     fn save_file(self: Pin<&mut Self>, path: PathBuf) -> bool {
         let text = self.rust().doc.text().to_string();
-        let wrote = std::fs::write(&path, &text);
+        let wrote = write_text(&path, &text);
         self.wrote(path, text, wrote)
     }
 
@@ -2374,6 +2377,10 @@ impl qobject::File {
         );
     }
 
+    fn sample_path(&self) -> QString {
+        QString::from(std::env::var("OMASHEET_IOS_SAMPLE").unwrap_or_default())
+    }
+
     fn last_file(&self) -> QString {
         let text = crate::theme::read_config("last-file");
         let path = text.trim();
@@ -2845,10 +2852,35 @@ impl Outside {
     }
 }
 
+#[cfg(target_os = "ios")]
+use crate::ios::{read as read_text, write as write_text};
+#[cfg(not(target_os = "ios"))]
+use std::fs::read_to_string as read_text;
+#[cfg(not(target_os = "ios"))]
+fn write_text(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    std::fs::write(path, text)
+}
+
+/// The same check as below, in one step no other program can come between.
+#[cfg(target_os = "ios")]
+fn save_over(
+    path: &std::path::Path,
+    saved: &str,
+    text: &str,
+) -> Result<std::io::Result<()>, Outside> {
+    match crate::ios::save_over(path, saved, text) {
+        Ok(0) => Ok(Ok(())),
+        Ok(1) => Err(Outside::Changed),
+        Ok(_) => Err(Outside::Missing),
+        Err(e) => Err(Outside::Unreadable(e.to_string())),
+    }
+}
+
 /// Write `text` to the open file at `path`, unless it no longer holds
 /// `saved`, what it held when last opened or saved. The text is compared and
 /// not the time, which a sync may change alone. A file that already holds
 /// `text` has nothing to lose.
+#[cfg(not(target_os = "ios"))]
 fn save_over(
     path: &std::path::Path,
     saved: &str,

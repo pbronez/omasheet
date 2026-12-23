@@ -30,7 +30,7 @@ pub fn fetch(tiles: &[(u32, u32, u32)]) -> Vec<Option<Vec<u8>>> {
     };
     let missing: Vec<_> = tiles.iter().filter(|t| read(t).is_none()).collect();
     let mut failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
-    let waiting = failed.is_some_and(|at| at.elapsed() < Duration::from_secs(30));
+    let waiting = cfg!(target_os = "ios") || failed.is_some_and(|at| at.elapsed() < Duration::from_secs(30));
     if !missing.is_empty() && !waiting && std::fs::create_dir_all(&folder).is_ok() {
         let mut curl = Command::new("curl");
         curl.args(["--parallel", "--parallel-max", "2", "--fail", "--silent"])

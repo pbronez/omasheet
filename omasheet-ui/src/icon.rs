@@ -46,7 +46,7 @@ pub fn forward_open(engine: Pin<&mut QQmlApplicationEngine>) {
 /// none, and say so. The caller then exits. `OMASHEET_NEW_INSTANCE` starts
 /// another regardless, as does the snapshot a development run takes.
 pub fn hand_over(path: &str) -> bool {
-    if cfg!(target_os = "macos")
+    if cfg!(any(target_os = "macos", target_os = "ios"))
         || std::env::var_os("OMASHEET_NEW_INSTANCE").is_some()
         || std::env::var_os("OMASHEET_UI_SNAPSHOT").is_some()
     {
@@ -57,7 +57,7 @@ pub fn hand_over(path: &str) -> bool {
 
 /// Listen for the launches that `hand_over` sends, once the windows are up.
 pub fn listen_for_launches(engine: Pin<&mut QQmlApplicationEngine>) {
-    if !cfg!(target_os = "macos") {
+    if !cfg!(any(target_os = "macos", target_os = "ios")) {
         ffi::listen_for_launches(engine);
     }
 }

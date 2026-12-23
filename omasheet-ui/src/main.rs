@@ -21,6 +21,8 @@
 mod clip;
 mod file;
 mod icon;
+#[cfg(target_os = "ios")]
+mod ios;
 mod json;
 mod theme;
 mod winconsole;
@@ -29,6 +31,19 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // No command line on a phone, and no second program to start.
+    #[cfg(target_os = "ios")]
+    {
+        ios::prepare();
+        omasheet_engine::rates::load_cache();
+        return app();
+    }
+    #[cfg(not(target_os = "ios"))]
+    desktop_main()
+}
+
+#[cfg(not(target_os = "ios"))]
+fn desktop_main() -> ExitCode {
     winconsole::attach();
     // The app reads the file to open from the command line itself.
     omasheet_cli::main(|_file| app())
