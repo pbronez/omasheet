@@ -13,8 +13,11 @@ export interface Options {
   touch: boolean;
   /** The file has changed: the state after an edit, undo or redo. */
   changed(state: BookState): void;
+  /** Whether a cell is being typed in. */
+  typing(now: boolean): void;
 }
-export type Command = "undo" | "redo" | "reload" | "commit";
+export type Command = "undo" | "redo" | "reload" | "commit" | "bench";
+export interface Handle { run(command: Command): Promise<unknown> }
 
 interface Editing {
   at: At; sheet: number; text: string; selection: [number, number];
@@ -30,8 +33,8 @@ const selected = ([row, column]: At): GridSelection => ({
   current: { cell: [column, row], range: { x: column, y: row, width: 1, height: 1 }, rangeStack: [] },
 });
 
-export const Book = React.forwardRef<{ run(command: Command): Promise<void> }, Options>(function Book(
-  { backend, touch, changed }, ref,
+export const Book = React.forwardRef<Handle, Options>(function Book(
+  { backend, touch, changed, typing }, ref,
 ) {
   const [state, setState] = React.useState<BookState>();
   const [sheet, setSheet] = React.useState(0);
@@ -72,6 +75,7 @@ export const Book = React.forwardRef<{ run(command: Command): Promise<void> }, O
 
   // ---- Changes
 
+  const lastEdit = React.useRef({ total: 0, engine: 0 });
   const change = async (act: () => Promise<Edited>) => {
     const start = performance.now();
     try {
@@ -81,6 +85,7 @@ export const Book = React.forwardRef<{ run(command: Command): Promise<void> }, O
         changed(done.state);
         await pages.show(done.state.revision);
         await new Promise(requestAnimationFrame);
+        lastEdit.current = { total: performance.now() - start, engine: done.milliseconds };
         const engine = done.milliseconds ? `, ${Math.round(done.milliseconds)} in the engine` : "";
         setNote(`Edit shown after ${Math.round(performance.now() - start)} ms${engine}`);
       }
@@ -127,13 +132,51 @@ export const Book = React.forwardRef<{ run(command: Command): Promise<void> }, O
       if (command === "reload") {
         cancel();
         const s = await backend.state();
+        pages.forget();
         setState(s);
         setSheet(i => Math.min(i, s.sheets.length - 1));
         return pages.show(s.revision);
       }
+      if (command === "bench") return bench();
       await change(() => backend[command]());
     },
   }));
+
+  React.useEffect(() => typing(!!editing), [!!editing]);
+
+  /** The same scrolls and edits as `Bench.swift` in the native prototype. */
+  const bench = async () => {
+    const scroller = root.current!.querySelector(".dvn-scroller")!, frames = 240;
+    const result: Record<string, unknown> = { rows: on?.rows, columns: on?.columns.length };
+    const middle = (all: number[]) => [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)] ?? 0;
+    for (const [name, distance] of [["slow", 0.04], ["fast", 1]] as const) {
+      const gaps: number[] = [];
+      let last = await new Promise(requestAnimationFrame);
+      timer.blanks = 0;
+      for (let f = 0; f <= frames; f++) {
+        scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) * distance * f / frames;
+        const now = await new Promise(requestAnimationFrame);
+        gaps.push(now - last);
+        last = now;
+      }
+      const period = middle(gaps);
+      result["scroll_" + name] = {
+        frame_ms_median: period, frame_ms_max: Math.max(...gaps), frames: gaps.length,
+        late_frames: gaps.filter(g => g > period * 1.5).length, blank_cells: timer.blanks,
+      };
+    }
+    scroller.scrollTop = 0;
+    const totals: number[] = [], engines: number[] = [];
+    for (let row = 0; row < 10; row++) {
+      const { rows } = await backend.rows(sheet, row, 1);
+      if (!rows[0]) break;
+      if (!await change(() => backend.setCell(sheet, [row, 0], rows[0]![0]!.source === "1" ? "2" : "1"))) continue;
+      totals.push(lastEdit.current.total);
+      engines.push(lastEdit.current.engine);
+      await change(() => backend.undo());
+    }
+    return { ...result, edits: totals.length, edit_ms_median: middle(totals), edit_ms_max: Math.max(...totals), edit_engine_ms_median: middle(engines) };
+  };
 
   // ---- Editing
 
@@ -340,7 +383,12 @@ export const Book = React.forwardRef<{ run(command: Command): Promise<void> }, O
             onColumnResize={(c, width) => setWidths(w => ({ ...w, [c.id!]: width }))}
             onCellActivated={() => { if (!editing) begin("cell"); }}
             onKeyDown={e => {
-              if (editing || e.metaKey || e.ctrlKey) return;
+              if (editing) return;
+              if (e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey)) {
+                e.cancel(); e.preventDefault();
+                return void change(() => e.shiftKey ? backend.redo() : backend.undo());
+              }
+              if (e.metaKey || e.ctrlKey) return;
               if (e.key === "Backspace" || e.key === "Delete") {
                 e.cancel();
                 if (at && !on.readOnly) void change(() => backend.setCell(sheet, [at[1], at[0]], ""));
@@ -377,7 +425,7 @@ export const Book = React.forwardRef<{ run(command: Command): Promise<void> }, O
           }}>{s.name}</button>
         ))}
         {state.plots.map(p => (
-          <button key={p} aria-pressed={plot === p} onClick={() => { void commit(); setPlot(p); }}>◔ {p}</button>
+          <button key={p} aria-pressed={plot === p} onClick={() => { void commit(); setPlot(p); }}>Plot: {p}</button>
         ))}
         <span className="og-note" role="status">{note}</span>
       </div>

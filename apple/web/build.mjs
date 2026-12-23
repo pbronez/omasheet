@@ -20,7 +20,7 @@ const css = (await build({ ...base, stdin: { contents: '@import "./node_modules/
 await mkdir("dist/obsidian", { recursive: true });
 const out = async (entry, opts) => (await build({ ...opts, entryPoints: [entry], format: "esm", write: false })).outputFiles[0].text;
 // One file, so that Swift can load it without a server.
-await writeFile("dist/apple.html", page(await out("src/apple.ts", base), css));
+await writeFile("../WebApp/Shared/grid.html", page(await out("src/apple.ts", base), css));
 await writeFile("dist/browser.html", page(await out("src/browser.ts", wasm), css));
 await build({ ...wasm, entryPoints: ["src/obsidian.ts"], format: "cjs", external: ["obsidian"], outfile: "dist/obsidian/main.js" });
 await writeFile("dist/obsidian/styles.css", css + await readFile("src/obsidian.css", "utf8"));

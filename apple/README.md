@@ -18,6 +18,27 @@ Build the engine as below, then open `apple/App/Omasheet.xcodeproj`.
 
 View > Time Scrolling and Edits measures the open file, on an iPad with a keyboard too. As launch arguments, a path to an `.omx` file opens it, `--plots` shows the plots, and `--bench` runs the timings. On the Mac, `--self-test <folder>` does the task from the issue by sending events to its own window. It changes the open file, so give it a copy of a file like the one the test expects.
 
+## The web grid
+
+Throwaway code for [issue 32](https://github.com/pbronez/omasheet/issues/32).
+
+| Folder | What it is |
+| --- | --- |
+| `web` | The grid, in TypeScript over Glide Data Grid. One page for the Swift app, one Obsidian plugin. |
+| `wasm` | The engine as WebAssembly, for Obsidian. |
+| `WebApp` | The Swift app: files, menus and windows around the page. `SheetDocument.swift` is from `App`. |
+| `samples/long.omx` | 20,000 rows and 16 columns, made by `samples/make.py`. |
+
+`engine/src/wire.rs` lists the requests the page makes. Both engines answer them.
+
+```sh
+cd apple/web && npm install
+./build-wasm.sh       # needs rustup's wasm32-unknown-unknown target and wasm-bindgen
+npm run build         # writes ../WebApp/Shared/grid.html and dist/obsidian
+```
+
+`grid.html` is kept in Git, so the Swift app builds without Node: run `build-engine.sh`, then open `WebApp/Omasheet.xcodeproj`. Launch with a file's path to open it, and `--bench` to time it.
+
 ## Use the engine from Swift
 
 Needs Xcode 27 and rustup.

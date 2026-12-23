@@ -34,6 +34,12 @@ export class Pages {
     await Promise.all(seen);
   }
 
+  /** Another engine has the file now, and counts its revisions from the start. */
+  forget() {
+    for (const page of this.pages.values()) page.revision = 0;
+    this.asked.clear();
+  }
+
   private async fetch(page: number) {
     const revision = this.revision, key = `${page}@${revision}`;
     if (this.pages.get(page)?.revision === revision || this.asked.has(key)) return;
