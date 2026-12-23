@@ -246,6 +246,18 @@ final class SelfTest {
         check("a sheet made by a formula can't be typed in", made == nil, made ?? "")
         print("   it says:", await js("document.querySelector('.og-note').textContent") ?? "")
         await picture("7-budget")
+        // Quitting while typing. The script that started this looks at the file.
+        await tab("Goals")
+        await pause(0.5)
+        await findColumns()
+        await click("Owner", 2)
+        type("quitting")
+        await pause(0.3)
+        print(failed == 0 ? "ALL PASSED, quitting" : "\(failed) FAILED, quitting")
+        fflush(stdout)
+        command("q", 12)
+        await pause(10)
+        check("quits", false)
     }
 
     private func plot(_ name: String = "Plot") async {
