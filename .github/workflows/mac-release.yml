@@ -174,3 +174,18 @@ jobs:
           gh release create "$TAG" omasheet-macos-arm64.zip --prerelease --target "$COMMIT" \
             --title "Mac build ${TAG#mac-}" \
             --notes "Signed and notarized, for Macs with Apple silicon. Built from $COMMIT."
+
+  # A job that waited too long for a Mac counts as cancelled. A run cannot
+  # start itself again, so have the other workflow do it.
+  again:
+    needs: [plan, build, sign, publish]
+    if: always() && contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts the other workflow
+    steps:
+      - run: gh workflow run mac-release-retry.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
