@@ -5,3 +5,6 @@
   --og-accent-soft: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.15); --og-error: var(--text-error);
   --og-font: var(--font-interface);
 }
+.omasheet-book { height: 100%; }
+/* Clear of Obsidian's own status bar. */
+body:not(.is-mobile) .omasheet-view .og-tabs { padding-right: 160px; }

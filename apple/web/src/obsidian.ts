@@ -23,7 +23,7 @@ class SheetView extends FileView {
     this.saved = await this.app.vault.read(file);
     this.engine = new WasmEngine();
     await this.engine.open(this.saved);
-    this.book = mount(this.contentEl, this.engine.call, { touch: Platform.isMobile, changed: () => this.save(file) });
+    this.book = mount(this.contentEl.createDiv({ cls: "omasheet-book" }), this.engine.call, { touch: Platform.isMobile, changed: () => this.save(file) });
     this.addAction("redo-2", "Redo", () => void this.book?.run("redo"));
     this.addAction("undo-2", "Undo", () => void this.book?.run("undo"));
   }
@@ -32,6 +32,7 @@ class SheetView extends FileView {
     await this.book?.run("commit");
     await this.saving;
     this.book?.unmount();
+    this.contentEl.empty();
     this.engine?.close();
     this.conflict?.remove();
     this.conflict = this.book = this.engine = undefined;
