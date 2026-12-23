@@ -1,11 +1,14 @@
 # GitHub is often short of Macs, and cancels a job that has waited 15 minutes
 # or so for one. This starts such a Mac release again, from the job that
 # stopped, until it gets through. One that really failed is left for a person.
+#
+# The release itself calls this when it lacked a Mac. The schedule is only in
+# case that is missed, as GitHub does not promise to keep to one.
 name: Mac release retry
 
 on:
   schedule:
-    - cron: "7,27,47 * * * *"
+    - cron: "47 * * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -24,7 +27,12 @@ jobs:
       # Only the newest release: an older one has been overtaken.
       - name: Start the newest release again, if it only lacked a Mac
         run: |
-          run=$(gh api "$API/workflows/mac-release.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] // empty | "\(.id) \(.conclusion)"')
+          # The run that called this is still finishing, for a few seconds.
+          for _ in $(seq 24); do
+            run=$(gh api "$API/workflows/mac-release.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] // empty | "\(.id) \(.conclusion)"')
+            [[ $run == *" null" ]] || break
+            sleep 5
+          done
           if [[ $run != *" failure" ]]; then
             echo "Nothing to do: ${run:-no runs yet}"
             exit 0
