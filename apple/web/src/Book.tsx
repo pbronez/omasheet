@@ -124,7 +124,6 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
       setSelection(selected(to));
       grid.current?.scrollTo(to[1], to[0]);
     }
-    if (!touch) grid.current?.focus();
     if (e.text !== pages.cell(...e.at)?.source) {
       setPending({ at: e.at, text: e.text });
       await change(() => backend.setCell(e.sheet, e.at, e.text));
@@ -148,7 +147,6 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
   const cancel = () => {
     setEditing(undefined);
     setRefs([]);
-    if (!touch) grid.current?.focus();
   };
 
   React.useImperativeHandle(ref, () => ({
@@ -285,6 +283,8 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
     return () => {
       el.removeEventListener("mousedown", keep, true);
       if (canvas) delete (canvas as Partial<HTMLElement>).focus;
+      // Only now, as the grid refuses it while a cell is being typed in.
+      if (!touch) grid.current?.focus();
     };
   }, [!!editing]);
 
@@ -460,7 +460,7 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
         {state.plots.map(p => (
           <button key={p} aria-pressed={plot === p} onClick={() => { void commit(); setPlot(p); }}>Plot: {p}</button>
         ))}
-        <span className="og-note" role="status">{note}</span>
+        <span className={"og-note" + (shown?.error ? " og-error" : "")} role="status">{(!plot && shown?.error) || note}</span>
       </div>
       {touch && symbols}
       {touch && bar}

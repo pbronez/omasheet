@@ -18,20 +18,24 @@ class SheetView extends FileView {
   getIcon() { return "table"; }
   canAcceptExtension(extension: string) { return extension === "omx"; }
 
+  async onOpen() {
+    this.addAction("redo-2", "Redo", () => void this.book?.run("redo"));
+    this.addAction("undo-2", "Undo", () => void this.book?.run("undo"));
+  }
+
   async onLoadFile(file: TFile) {
     this.contentEl.addClass("omasheet-view");
     this.saved = await this.app.vault.read(file);
     this.engine = new WasmEngine();
     await this.engine.open(this.saved);
-    this.book = mount(this.contentEl, this.engine.call, { touch: Platform.isMobile, changed: () => this.save(file) });
-    this.addAction("redo-2", "Redo", () => void this.book?.run("redo"));
-    this.addAction("undo-2", "Undo", () => void this.book?.run("undo"));
+    this.book = mount(this.contentEl.createDiv({ cls: "omasheet-book" }), this.engine.call, { touch: Platform.isMobile, changed: () => this.save(file) });
   }
 
   async onUnloadFile() {
     await this.book?.run("commit");
     await this.saving;
     this.book?.unmount();
+    this.contentEl.empty();
     this.engine?.close();
     this.conflict?.remove();
     this.conflict = this.book = this.engine = undefined;

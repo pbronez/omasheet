@@ -332,6 +332,7 @@ dependencies = [
  "jiff",
  "omasheet-apple",
  "omasheet-engine",
+ "omasheet-omx",
  "wasm-bindgen",
 ]
 

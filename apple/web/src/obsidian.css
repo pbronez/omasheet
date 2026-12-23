@@ -5,3 +5,9 @@
   --og-accent-soft: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.15); --og-error: var(--text-error);
   --og-font: var(--font-interface);
 }
+.omasheet-book { height: 100%; }
+/* Clear of Obsidian's own status bar. */
+body:not(.is-mobile) .omasheet-view .og-tabs { padding-right: 160px; }
+/* Above the phone's floating bar, which goes behind the keyboard when that opens. */
+.is-phone .omasheet-view { padding-bottom: max(0px, calc(var(--view-bottom-spacing, 0px) - var(--keyboard-height, 0px))) !important; }
+.is-phone .mod-root:has(.omasheet-view) { mask-image: none; }

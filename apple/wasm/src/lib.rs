@@ -1,7 +1,8 @@
 //! One workbook, answering the requests in `omasheet_apple::wire`.
 
 use omasheet_apple::{Held, wire};
-use omasheet_engine::Document;
+use omasheet_engine::{Document, datefmt::Names};
+use omasheet_omx::date::Style;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -11,7 +12,7 @@ pub struct Book(Held);
 impl Book {
     #[wasm_bindgen(constructor)]
     pub fn new(text: &str) -> Book {
-        Book(Held { doc: Document::from_text(text), revision: 1 })
+        Book(Held { doc: Document::with_locale(text, Style::ISO, Names::default()), revision: 1 })
     }
 
     pub fn call(&mut self, request: &str) -> Result<String, String> {

@@ -30,3 +30,4 @@
 .og-touch .og-note { font-size: 12px; }
 .og-touch .og-keys { justify-content: space-between; gap: 2px; padding: 0 4px; }
 .og-touch .og-keys button { flex: 1; min-width: 0; padding: 4px 0; font-size: 18px; }
+.og .og-error { color: var(--og-error); }
