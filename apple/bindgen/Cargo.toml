@@ -1,0 +1,13 @@
+# Writes the Swift interface. Apart from the engine crate so that running it
+# doesn't build the engine a second time.
+[package]
+name = "omasheet-apple-bindgen"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+uniffi = { version = "=0.33.0", features = ["cli"] }
+
+[workspace]

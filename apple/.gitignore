@@ -1,0 +1,6 @@
+/OmasheetKit/OmasheetEngine.xcframework
+/OmasheetKit/Sources/OmasheetKit/Generated
+/*/target
+.build
+DerivedData
+xcuserdata

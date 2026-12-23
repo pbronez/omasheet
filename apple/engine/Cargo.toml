@@ -1,0 +1,29 @@
+# The link from Swift to the engine, for the prototypes of issues 31 and 32.
+# A workspace of its own, so that the main one and its lock are unchanged.
+[package]
+name = "omasheet-apple"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "omasheet_apple"
+crate-type = ["lib", "staticlib"]
+
+[dependencies]
+omasheet-engine = { path = "../../omasheet-engine" }
+omasheet-omx = { path = "../../omasheet-omx" }
+regex = "1"
+thiserror = "2"
+uniffi = "=0.33.0"
+
+[workspace]
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
