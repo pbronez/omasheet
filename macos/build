@@ -42,12 +42,25 @@ rm -rf "$DIST/icon" "$DIST/omasheet.iconset"
 # Copy in the Qt it was built with: frameworks, QML modules and plugins.
 macdeployqt "$APP" -qmldir=omasheet-ui/qml
 
+# The web preview's plugin is copied, but not what it needs: Homebrew keeps
+# each Qt module in a directory of its own, and macdeployqt looks for this one
+# only when told of the plugin. Where Qt has no web view there is no plugin,
+# and links open in the browser.
+WEBVIEW=$APP/Contents/PlugIns/quick/libqtwebviewquickplugin.dylib
+if [[ -f $WEBVIEW ]]; then
+  macdeployqt "$APP" -qmldir=omasheet-ui/qml -executable="$WEBVIEW"
+fi
+
 # macdeployqt also copies plugins for Qt modules that are not here (PDF
 # images, the virtual keyboard, Qt Quick extras), and those would load a
 # second Qt from wherever they find one. The app uses none of them.
 rm -f "$APP/Contents/PlugIns/imageformats/libqpdf.dylib"
 rm -rf "$APP/Contents/PlugIns/platforminputcontexts"
 rm -f "$APP"/Contents/PlugIns/quick/*{vkb,virtualkeyboard,pdfquick,scene2d,scene3d}*.dylib
+# Qt's web view uses the system's WebKit here, and comes with a second backend
+# that is the whole of Chromium, 200 MB of it: leave that out.
+rm -f "$APP"/Contents/PlugIns/webview/*webengine*.dylib "$APP"/Contents/PlugIns/quick/*webengine*.dylib
+rm -rf "$APP"/Contents/Frameworks/{QtWebEngine,QtPdf}*.framework "$APP/Contents/Resources/qml/QtWebEngine"
 # The QML modules link to their plugins in PlugIns/quick: drop the dangling ones.
 find "$APP/Contents/Resources/qml" -type l ! -exec test -e {} \; -delete
 
@@ -61,6 +74,38 @@ find "$APP/Contents/Resources/qml" -type l ! -exec test -e {} \; -delete
 while read -r rp; do
   install_name_tool -delete_rpath "$rp" "$APP/Contents/MacOS/omasheet"
 done < <(otool -l "$APP/Contents/MacOS/omasheet" | awk '/LC_RPATH/{f=1} f&&/ path /{print $2; f=0}' | grep -E '^/(opt/homebrew|usr/local)')
+
+# Some plugins look for their frameworks by the app's own rpath.
+if ! otool -l "$APP/Contents/MacOS/omasheet" | grep -qE ' path @(executable|loader)_path/\.\./Frameworks '; then
+  install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/omasheet"
+fi
+
+# macdeployqt says it is done even when it could not find a library, and the
+# plugin that needs it then fails on other Macs, so check that each one is here.
+# A function, as the bash of macOS cannot read a case inside $( ).
+missing_libraries() {
+  local f own lib found
+  find "$APP/Contents" -type f -print0 | while IFS= read -r -d '' f; do
+    file -b "$f" | grep -q '^Mach-O' || continue
+    own=$(otool -D "$f" | tail -n 1)
+    otool -L "$f" | sed -n 's/^[[:space:]]\(.*\) (compatibility.*/\1/p' | sort -u | while IFS= read -r lib; do
+      [[ $lib != "$own" ]] || continue
+      case $lib in
+        /System/* | /usr/lib/*) continue ;;
+        @rpath/*) found=$APP/Contents/Frameworks/${lib#@rpath/} ;;
+        @executable_path/*) found=$APP/Contents/MacOS/${lib#@executable_path/} ;;
+        @loader_path/*) found=$(dirname "$f")/${lib#@loader_path/} ;;
+        *) found= ;;
+      esac
+      [[ -n $found && -e $found ]] || echo "  ${f#"$APP/Contents/"} needs $lib"
+    done
+  done
+}
+missing=$(missing_libraries)
+[[ -z $missing ]] || { printf 'Not in the bundle:\n%s\n' "$missing" >&2; exit 1; }
+# Asked for a page with no backend, Qt stops the app.
+[[ ! -f $WEBVIEW || -f $APP/Contents/PlugIns/webview/libqtwebview_darwin.dylib ]] \
+  || { echo "libqtwebview_darwin.dylib missing from the bundle: macdeployqt failed" >&2; exit 1; }
 
 # Rewriting the binary broke its signature, and Apple silicon will not run an
 # unsigned one: sign it ad hoc (no developer identity).
