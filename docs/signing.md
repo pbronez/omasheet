@@ -88,8 +88,9 @@ That leaves `macos/dist/signed/omasheet-macos-arm64.zip` (or `x86_64`), ready to
 
 The "Mac release" workflow does all of this on each push to `main`: it builds the app
 for Apple silicon, signs and notarizes it, waits for the tests, and publishes the zip as a
-prerelease such as `mac-0.1.15.731`. If any step fails, nothing is published. It is off
-until you turn it on:
+prerelease such as `mac-0.1.15.731`. If any step fails, nothing is published. GitHub is
+often short of Macs and gives up on a job that waits too long for one, so "Mac release
+retry" starts it again until it gets through. Both are off until you turn them on:
 
 1. **Export the certificate.** In Keychain Access, under My Certificates, export your
    Developer ID Application certificate as a `.p12` file, with a strong password.

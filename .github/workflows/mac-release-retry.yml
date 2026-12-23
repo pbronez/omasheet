@@ -1,0 +1,42 @@
+# GitHub is often short of Macs, and cancels a job that has waited 15 minutes
+# or so for one. This starts such a Mac release again, from the job that
+# stopped, until it gets through. One that really failed is left for a person.
+name: Mac release retry
+
+on:
+  schedule:
+    - cron: "7,27,47 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  retry:
+    if: vars.MAC_RELEASES == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts the jobs again
+    env:
+      GH_TOKEN: ${{ github.token }}
+      API: repos/${{ github.repository }}/actions
+    steps:
+      # Only the newest release: an older one has been overtaken.
+      - name: Start the newest release again, if it only lacked a Mac
+        run: |
+          run=$(gh api "$API/workflows/mac-release.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] // empty | "\(.id) \(.conclusion)"')
+          if [[ $run != *" failure" ]]; then
+            echo "Nothing to do: ${run:-no runs yet}"
+            exit 0
+          fi
+          id=${run% *}
+          jobs=$(gh api "$API/runs/$id/jobs?per_page=100")
+          failed=$(jq -r '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name] | join(", ")' <<< "$jobs")
+          # A job that never got a machine has no steps.
+          waiting=$(jq -r '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .name] | join(", ")' <<< "$jobs")
+          if [[ -n $failed || -z $waiting ]]; then
+            echo "Run $id needs a person: ${failed:-no job was waiting for a machine}"
+            exit 0
+          fi
+          echo "No machine for: $waiting. Starting run $id again" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh api -X POST "$API/runs/$id/rerun-failed-jobs"
