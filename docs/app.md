@@ -231,6 +231,17 @@ its file to the app that is running and ends, and the file opens there in a
 new window. A launch with no file brings the running app forward. Set
 `OMASHEET_NEW_INSTANCE` to start a separate copy regardless.
 
+### When another program changes the open file
+
+A save first looks at the file on disk. If another program, or a sync from another machine, has changed it since you opened or last saved it, nothing is written and the app asks:
+
+- **Overwrite** saves your version over the one on disk.
+- **Reload** shows the version on disk and drops the changes you made in the app.
+- **Save As** saves your version under another name.
+- **Cancel** leaves both as they are.
+
+If the file has been moved or deleted, or cannot be read, the app says so and there is no reload. The same question comes when you save on closing the window: Cancel and Reload keep it open. Changes are looked for only when you save, not while you work.
+
 ## The command line
 
 ```sh
