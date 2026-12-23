@@ -68,6 +68,21 @@ final class SheetDocument: NSDocument {
         super.save(sender)
     }
 
+    // The same when the window closes, or the app quits.
+    override func canClose(withDelegate delegate: Any, shouldClose: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        Task {
+            await controller?.finish()
+            closeNow(delegate, shouldClose, contextInfo)
+        }
+    }
+
+    private func closeNow(_ delegate: Any, _ shouldClose: Selector?, _ contextInfo: UnsafeMutableRawPointer?) {
+        super.canClose(withDelegate: delegate, shouldClose: shouldClose, contextInfo: contextInfo)
+    }
+
+    /// Takes what is being typed, for the app to save as it quits.
+    func finish() async { await controller?.finish() }
+
     // AppKit's own check looks at the file's date, which a sync can change
     // alone. Ours looks at the text, in `writeSafely`, and asks in the window.
     override func save(

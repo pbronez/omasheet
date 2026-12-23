@@ -9,6 +9,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         !CommandLine.arguments.contains { $0.hasSuffix(".omx") }
     }
 
+    // AppKit saves edited documents as it quits, but doesn't know of a cell being typed in.
+    private var finished = false
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if finished { return .terminateNow }
+        Task {
+            for document in NSDocumentController.shared.documents { await (document as? SheetDocument)?.finish() }
+            finished = true
+            NSApp.terminate(nil)
+        }
+        return .terminateCancel
+    }
+
     private func menu() -> NSMenu {
         let bar = NSMenu()
         func add(_ title: String, _ items: [NSMenuItem]) {
