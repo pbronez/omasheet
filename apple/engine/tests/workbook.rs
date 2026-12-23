@@ -170,3 +170,26 @@ fn threads_share_a_workbook() {
         }
     });
 }
+
+/// The page gets through JSON what Swift gets directly.
+#[test]
+fn a_web_page_can_ask_for_everything() {
+    let book = budget();
+    let call = |request: &str| -> serde_json::Value {
+        serde_json::from_str(&book.call(request.into()).unwrap()).unwrap()
+    };
+    assert_eq!(call(r#"{"do":"state"}"#)["sheets"][0]["columns"][3]["name"], "Cost");
+    let picked = call(
+        r#"{"do":"pick","text":"= ","selection":[2,2],"sheet":0,"here":[2,2],"to":[0,3]}"#,
+    );
+    assert_eq!(picked["text"], "= [*+1; *-2]");
+    let edited = call(r#"{"do":"setCell","sheet":0,"row":0,"column":2,"text":"20000"}"#);
+    assert_eq!(edited["state"]["canUndo"], true);
+    assert_eq!(book.state().revision, 2, "the state Swift reads follows");
+    let rows = call(r#"{"do":"rows","sheet":0,"from":0,"count":1}"#);
+    assert_eq!(rows["rows"][0][4]["text"], "$14000.00");
+    call(r#"{"do":"undo"}"#);
+    let text = std::fs::read_to_string(examples().join("budget.omx")).unwrap();
+    assert_eq!(call(r#"{"do":"text"}"#), text);
+    assert!(book.call(r#"{"do":"nothing"}"#.into()).is_err());
+}

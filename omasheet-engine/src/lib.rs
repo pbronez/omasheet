@@ -21,12 +21,22 @@ pub mod zone;
 
 pub use doc::Document;
 pub use eval::Engine;
+#[cfg(feature = "columnar")]
 mod copyframe;
+#[cfg(feature = "columnar")]
 pub mod dtype;
+#[cfg(feature = "columnar")]
 pub mod geoparquet;
+#[cfg(feature = "columnar")]
 pub mod jsoncopy;
+#[cfg(feature = "columnar")]
 pub mod lower;
+#[cfg(feature = "columnar")]
 pub mod table;
+#[cfg(not(feature = "columnar"))]
+#[path = "table_none.rs"]
+pub mod table;
+#[cfg(feature = "columnar")]
 pub mod xlsxcopy;
 
 pub use omasheet_omx as omx;

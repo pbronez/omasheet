@@ -8,8 +8,11 @@
 //! row by row rather than by deep recursion.
 
 use crate::datefmt::{Instant, Moment, format_date};
+#[cfg(feature = "columnar")]
 use crate::dtype::{cell_of, column_of};
 use crate::numfmt::format_number;
+#[cfg(not(feature = "columnar"))]
+use crate::table::PlColumn;
 use crate::table::{ColumnCache, Held, Identity, Tables};
 use crate::value::{
     RowRef, UNCERTAIN_COMPLEX, Value, View, approx, arith, bitwise, compare, complement, equal,
@@ -17,20 +20,26 @@ use crate::value::{
     take_degraded,
 };
 use crate::zone::{Zone, Zoned, utc_now};
-use crate::{Lowering, Options, ROW_THRESHOLD, lower};
+use crate::{Lowering, Options};
+#[cfg(feature = "columnar")]
+use crate::{ROW_THRESHOLD, lower};
 use omasheet_omx::ast::Lit;
 use omasheet_omx::ast::{BinOp, UnOp};
 use omasheet_omx::check::Join;
 use omasheet_omx::colfmt::{ColorStyle, DurationStyle, Format};
 use omasheet_omx::cycle;
 use omasheet_omx::date;
-use omasheet_omx::decimal::{Dec, SHOWN_PRECISION};
+use omasheet_omx::decimal::Dec;
+#[cfg(feature = "columnar")]
+use omasheet_omx::decimal::SHOWN_PRECISION;
 use omasheet_omx::duration;
 use omasheet_omx::funcs::MathFn;
 use omasheet_omx::ir::{Bound, ColSel, Func, Ir, Node, Offset, RowSel};
 use omasheet_omx::types::Base;
 use omasheet_omx::{Cell, ColKind, Column, Diagnostic, Group, Program, S, Span};
+#[cfg(feature = "columnar")]
 use polars::prelude::Column as PlColumn;
+#[cfg(feature = "columnar")]
 use polars::prelude::{
     AnyValue, DataFrame, DataType, Expr, IntoLazy, JoinArgs, JoinType, MaintainOrderJoin,
     SortMultipleOptions, col,
@@ -317,11 +326,17 @@ fn lit_value(l: &Lit, ty: S) -> Value {
 
 /// One value of a column the dataframe holds, as a cell. A row the column
 /// has not got is in error rather than empty, as a column the file lacks is.
+#[cfg(feature = "columnar")]
 fn held_cell(column: &PlColumn, r: usize, ty: S) -> Cell {
     match column.get(r) {
         Ok(v) => cell_of(v, ty),
         Err(_) => Cell::Invalid,
     }
+}
+
+#[cfg(not(feature = "columnar"))]
+fn held_cell(column: &PlColumn, _: usize, _: S) -> Cell {
+    match *column {}
 }
 
 /// Some rows of a column read from its file, and the row they start at.
@@ -422,6 +437,7 @@ enum Items {
     /// sheet and column it is, whose memoised cells are consulted as it is
     /// walked: a cell already read is the value it was read as, as it is
     /// in `column_shown`.
+    #[cfg(feature = "columnar")]
     Column {
         series: polars::prelude::Series,
         len: usize,
@@ -434,6 +450,7 @@ impl Items {
         match self {
             Items::One(_) => 1,
             Items::Many(v) => v.len(),
+            #[cfg(feature = "columnar")]
             Items::Column { len, .. } => *len,
         }
     }
@@ -448,6 +465,7 @@ impl Items {
         match self {
             Items::One(v) => f(v.clone()),
             Items::Many(vs) => vs.iter().cloned().for_each(f),
+            #[cfg(feature = "columnar")]
             Items::Column {
                 series,
                 len,
@@ -473,6 +491,94 @@ impl Items {
                 }
             }
         }
+    }
+}
+
+/// What stands for the lowering where there is no Polars: every attempt is
+/// declined, and the row loop does the work.
+#[cfg(not(feature = "columnar"))]
+#[allow(unused_variables)]
+impl Engine<'_> {
+    fn whole_column(&self, t: usize, c: usize) -> Option<Items> {
+        None
+    }
+
+    fn lowered_mask(&self, t: usize, node: &Node) -> Option<Vec<bool>> {
+        None
+    }
+
+    pub fn column_shown(&self, t: usize, c: usize) -> Option<Vec<Value>> {
+        None
+    }
+
+    fn pl_column(&self, t: usize, c: usize) -> Option<PlColumn> {
+        None
+    }
+
+    fn run_lowered(&self, cols: &[(usize, usize)]) -> bool {
+        false
+    }
+
+    fn computed_window(
+        &self,
+        t: usize,
+        c: usize,
+        node: &Node,
+        from: usize,
+        to: usize,
+    ) -> Option<PlColumn> {
+        None
+    }
+
+    fn run_filter(&self, t: usize, rows: &[usize], node: &Node) -> Option<Vec<usize>> {
+        None
+    }
+
+    fn run_sort(&self, t: usize, rows: &[usize], keys: &[usize], desc: bool) -> Option<Vec<usize>> {
+        None
+    }
+
+    fn run_group_rows(
+        &self,
+        t: usize,
+        rows: &[usize],
+        keys: &[usize],
+        steps: &[Step],
+    ) -> Option<Vec<usize>> {
+        None
+    }
+
+    fn run_group(
+        &self,
+        t: usize,
+        rows: &[usize],
+        keys: &[usize],
+        aggs: &[(usize, Func, Source)],
+    ) -> Option<(Groups, Vec<(usize, AggValues)>)> {
+        None
+    }
+
+    fn run_join(
+        &self,
+        left: &crate::value::View,
+        right: &crate::value::View,
+        join: &Join,
+    ) -> Option<Vec<(usize, Option<usize>)>> {
+        None
+    }
+
+    fn stream_float(&self, func: Func, args: &[Node], span: Span) -> Option<R> {
+        None
+    }
+
+    fn run_agg_over(
+        &self,
+        func: Func,
+        t: usize,
+        c: usize,
+        rows: Option<&[usize]>,
+    ) -> Option<Value> {
+        None
     }
 }
 
@@ -682,6 +788,7 @@ impl<'p> Engine<'p> {
     /// which for same-row reads is a circular reference and for any other
     /// kind is not elementwise — so a group that can be lowered is one
     /// column, and that is what this looks for.
+    #[cfg(feature = "columnar")]
     fn run_lowered(&self, cols: &[(usize, usize)]) -> bool {
         if self.options.lowering == Lowering::Never {
             return false;
@@ -736,6 +843,7 @@ impl<'p> Engine<'p> {
     /// Nothing of the frame is borrowed from here on: the plan is built and
     /// the columns owned before the collect, which Polars runs on a pool of
     /// its own threads (D67's `RefCell` discipline).
+    #[cfg(feature = "columnar")]
     fn lowered_column(
         &self,
         frame: DataFrame,
@@ -820,6 +928,7 @@ impl<'p> Engine<'p> {
 
     /// Rows `from..to` of a deferred column, calculated by Polars over the
     /// same rows of the columns it reads, and kept as the window of it.
+    #[cfg(feature = "columnar")]
     fn computed_window(
         &self,
         t: usize,
@@ -849,6 +958,7 @@ impl<'p> Engine<'p> {
     /// slice of what is held whole, the rows read from a file or
     /// calculated for a window, or a slice of the whole column where it
     /// can only be had whole.
+    #[cfg(feature = "columnar")]
     fn window_column(&self, t: usize, c: usize, from: usize, to: usize) -> Option<PlColumn> {
         let col = &self.prog.sheets[t].cols[c];
         let len = to - from;
@@ -925,6 +1035,7 @@ impl<'p> Engine<'p> {
     /// own selection answers with, so nothing downstream knows the
     /// difference: a selection still makes a view of row numbers and reads
     /// no cell.
+    #[cfg(feature = "columnar")]
     fn run_filter(&self, t: usize, rows: &[usize], node: &Node) -> Option<Vec<usize>> {
         if self.options.lowering == Lowering::Never {
             return None;
@@ -1014,6 +1125,7 @@ impl<'p> Engine<'p> {
         Ok(mask)
     }
 
+    #[cfg(feature = "columnar")]
     fn lowered_mask(&self, t: usize, node: &Node) -> Option<Vec<bool>> {
         let (frame, expr) = self.filter_plan(t, node)?;
         run_filter_plan(frame, expr)
@@ -1022,6 +1134,7 @@ impl<'p> Engine<'p> {
     /// A filter lowered to Polars, and the frame of the columns it reads:
     /// what [`run_filter_plan`] runs, which a worker can, since neither
     /// holds anything of the engine. `None` where the filter does not lower.
+    #[cfg(feature = "columnar")]
     pub fn filter_plan(&self, t: usize, node: &Node) -> Option<(DataFrame, Expr)> {
         let nrows = self.prog.sheets[t].nrows;
         let column = |c| self.plan_column(t, c);
@@ -1054,6 +1167,7 @@ impl<'p> Engine<'p> {
     /// keys a cell at a time; the attempt is recorded either way, as a
     /// condition's is, a sort being the other way a selection answers
     /// positions.
+    #[cfg(feature = "columnar")]
     fn run_sort(&self, t: usize, rows: &[usize], keys: &[usize], desc: bool) -> Option<Vec<usize>> {
         if self.options.lowering == Lowering::Never {
             return None;
@@ -1163,6 +1277,7 @@ impl<'p> Engine<'p> {
     /// conditions are of single rows, so they are asked of the whole sheet
     /// first; a group they leave nothing of has no rows, as it has none
     /// there. `None` leaves the groups to the engine.
+    #[cfg(feature = "columnar")]
     fn run_group_rows(
         &self,
         t: usize,
@@ -1286,6 +1401,7 @@ impl<'p> Engine<'p> {
     /// expression, its dtype and its type. `None` where it does not lower,
     /// reads a number a row of it might not hold, or has a cell empty for it
     /// to read, the engine's answer there being its own.
+    #[cfg(feature = "columnar")]
     fn derived(&self, t: usize, node: &Node) -> Option<(Vec<PlColumn>, Expr, DataType, S)> {
         let constant = |i| self.const_value(i).ok();
         let unit = |c| self.quantity_unit(t, c);
@@ -1325,6 +1441,7 @@ impl<'p> Engine<'p> {
     /// ties them, which for a decimal is to `SHOWN_PRECISION` (D86): a key of
     /// more significant digits than that is refused rather than rounded,
     /// keys of fewer being one group exactly where they are equal.
+    #[cfg(feature = "columnar")]
     fn run_group(
         &self,
         t: usize,
@@ -1524,6 +1641,7 @@ impl<'p> Engine<'p> {
     /// engine's own join gives them, the left rows' and then the right's
     /// (`maintain_order`, D85). An empty key matches nothing, which is
     /// Polars' own default. `None` leaves the join to the engine.
+    #[cfg(feature = "columnar")]
     fn run_join(
         &self,
         left: &crate::value::View,
@@ -1654,6 +1772,7 @@ impl<'p> Engine<'p> {
     /// nothing holds and the document's cache does not have, and it has the
     /// rows the sheet has. Reading it whole would hold a column that the
     /// answer to the aggregate then makes of no use.
+    #[cfg(feature = "columnar")]
     fn stream_groups(&self, t: usize, c: usize) -> Option<Vec<(usize, usize)>> {
         let col = &self.prog.sheets[t].cols[c];
         if !matches!(col.kind, ColKind::Frame)
@@ -1683,6 +1802,7 @@ impl<'p> Engine<'p> {
     }
 
     /// One row group of column `c` of sheet `t`, read now.
+    #[cfg(feature = "columnar")]
     fn read_group(&self, t: usize, c: usize, (start, len): (usize, usize)) -> Option<PlColumn> {
         let column = self.tables.get(t, c)?.read_range(start, len)?;
         (column.len() == len).then(|| {
@@ -1694,6 +1814,7 @@ impl<'p> Engine<'p> {
     /// `groups` of column `c` of sheet `t`, each read on a thread of its
     /// own, in the order given. They are taken a batch at a time, so the most
     /// held is a batch of row groups, a few MB each.
+    #[cfg(feature = "columnar")]
     fn read_groups(&self, t: usize, c: usize, groups: &[(usize, usize)]) -> Option<Vec<PlColumn>> {
         let held = self.tables.get(t, c)?;
         let read = |&(start, len): &(usize, usize)| {
@@ -1725,6 +1846,7 @@ impl<'p> Engine<'p> {
     /// ones, a count of counts), so the plan that follows is the one for a
     /// column read whole.
     #[allow(clippy::too_many_arguments)]
+    #[cfg(feature = "columnar")]
     fn fold_groups(
         &self,
         t: usize,
@@ -1795,6 +1917,7 @@ impl<'p> Engine<'p> {
     /// the order and from the start [`Engine::float_total`] has, so that the
     /// answer is the same to the last bit: the running total is carried from
     /// one group to the next.
+    #[cfg(feature = "columnar")]
     fn stream_float(&self, func: Func, args: &[Node], span: Span) -> Option<R> {
         use polars::prelude::DataType;
         if !matches!(func, Func::Sum | Func::Mean) {
@@ -1890,6 +2013,7 @@ impl<'p> Engine<'p> {
 
     /// `func` of column `c` of sheet `t`: of the whole of it, or of `rows`
     /// of it where a selection kept only those.
+    #[cfg(feature = "columnar")]
     fn run_agg_over(
         &self,
         func: Func,
@@ -2033,6 +2157,7 @@ impl<'p> Engine<'p> {
     /// The frame a column's formula is evaluated over and the one
     /// expression that calculates it, or `None` where Polars has no answer
     /// of its own for some part of it.
+    #[cfg(feature = "columnar")]
     fn plan(&self, t: usize, c: usize, node: &Node) -> Option<(DataFrame, Expr, bool)> {
         let column = |cc| self.plan_column(t, cc);
         self.plan_with(t, c, node, &column)
@@ -2040,6 +2165,7 @@ impl<'p> Engine<'p> {
 
     /// [`Engine::plan`] over the columns `column` gives: whole ones, or the
     /// same rows of each, for a window.
+    #[cfg(feature = "columnar")]
     fn plan_with(
         &self,
         t: usize,
@@ -2095,6 +2221,7 @@ impl<'p> Engine<'p> {
     /// what [`Engine::pl_column`] gives, for the grid's operations over a
     /// whole column (D158). `None` where the column cannot be held as one,
     /// and then the caller works a value at a time, as before.
+    #[cfg(feature = "columnar")]
     pub fn frame_column(&self, t: usize, c: usize) -> Option<PlColumn> {
         self.pl_column(t, c)
     }
@@ -2105,6 +2232,7 @@ impl<'p> Engine<'p> {
     /// be what the grid shows of that cell. A grid's operation that reads
     /// values out of it with [`Engine::value_of`] gives what
     /// [`Engine::column_shown`] would.
+    #[cfg(feature = "columnar")]
     pub fn frame_values(&self, t: usize, c: usize) -> Option<PlColumn> {
         let column = self.pl_column(t, c)?;
         let own = matches!(self.prog.sheets[t].cols[c].kind, ColKind::Frame)
@@ -2153,6 +2281,7 @@ impl<'p> Engine<'p> {
 
     /// A value of column `c` of sheet `t`, as it is held by Polars, read as
     /// [`Engine::column_shown`] reads it.
+    #[cfg(feature = "columnar")]
     pub fn value_of(&self, t: usize, c: usize, value: AnyValue) -> Value {
         let ty = self.prog.sheets[t].cols[c].ty;
         match cell_of(value, ty) {
@@ -2167,6 +2296,7 @@ impl<'p> Engine<'p> {
     /// cells are, with the zone on the dtype; the column is read only to be
     /// compared with another of the same zone, and nothing of it is read
     /// back out of the copy.
+    #[cfg(feature = "columnar")]
     fn plan_column(&self, t: usize, c: usize) -> Option<PlColumn> {
         let col = &self.prog.sheets[t].cols[c];
         // A `Scientific`, and a column that declares a named quantity type,
@@ -2236,6 +2366,7 @@ impl<'p> Engine<'p> {
     /// `value` and `sigma` a plan reads. A quantity in another unit than the
     /// column's, or a value that is neither a number nor empty, is not one a
     /// plan is made over.
+    #[cfg(feature = "columnar")]
     fn uncertain_column(
         &self,
         t: usize,
@@ -2267,6 +2398,7 @@ impl<'p> Engine<'p> {
     /// out of calculated values. `None` for a column that has no one dtype
     /// to be held as, or that holds a value which does not fit the type the
     /// column says it has.
+    #[cfg(feature = "columnar")]
     fn pl_column(&self, t: usize, c: usize) -> Option<PlColumn> {
         // Asked for whole, a column left to its windows is calculated.
         self.materialise(t, c);
@@ -2717,6 +2849,7 @@ impl<'p> Engine<'p> {
     /// reading it twice gives the same answer twice — and making them for a
     /// sheet of a million rows is the cost those slots are made per column
     /// to avoid.
+    #[cfg(feature = "columnar")]
     pub fn column_shown(&self, t: usize, c: usize) -> Option<Vec<Value>> {
         let sheet = &self.prog.sheets[t];
         let (nrows, ty) = (sheet.nrows, sheet.cols[c].ty);
@@ -3431,6 +3564,7 @@ impl<'p> Engine<'p> {
     /// and as it did. So a column the file holds fewer rows of than the
     /// sheet, or one with a cell in error or being calculated, is left to
     /// the values.
+    #[cfg(feature = "columnar")]
     fn whole_column(&self, t: usize, c: usize) -> Option<Items> {
         let sheet = &self.prog.sheets[t];
         let nrows = sheet.nrows;
@@ -3478,6 +3612,7 @@ impl<'p> Engine<'p> {
     /// number; one with cells already worked out, whose values are theirs;
     /// one not as long as the sheet; or one with nothing in it, whose total
     /// is a `0` and not a `0.0`.
+    #[cfg(feature = "columnar")]
     fn float_total(
         &self,
         series: &polars::prelude::Series,
@@ -5646,6 +5781,7 @@ impl<'p> Engine<'p> {
                 }
                 // A sum or a mean of a column of floats, taken as the walk
                 // below takes it, and not by making a value of each cell.
+                #[cfg(feature = "columnar")]
                 if matches!(func, Func::Sum | Func::Mean)
                     && let [Items::Column { series, len, at }] = items.as_slice()
                     && let Some((total, present)) = self.float_total(series, *len, *at)
@@ -5671,7 +5807,8 @@ impl<'p> Engine<'p> {
                     for item in &items {
                         // A cell in error poisons the column it is read
                         // from, as `cell` has it for a column of values.
-                        let walked = matches!(item, Items::Column { .. });
+                        let walked = cfg!(feature = "columnar")
+                            && !matches!(item, Items::One(_) | Items::Many(_));
                         let mut poisoned = false;
                         item.each(self, &mut |v| {
                             poisoned |= walked && matches!(v, Value::Error);
@@ -6306,6 +6443,7 @@ impl<'p> Engine<'p> {
 /// at `scale`, which is what is asked before a Polars sum is believed:
 /// Polars adds decimals in an `i128` and wraps on overflow rather than
 /// saying so (D72d). `None` where the extremes are not decimals at all.
+#[cfg(feature = "columnar")]
 fn has_room(lo: AnyValue, hi: AnyValue, n: usize, scale: u32) -> Option<bool> {
     // An empty column has no extremes and sums to nothing, which has room
     // anywhere.
@@ -6329,6 +6467,7 @@ fn has_room(lo: AnyValue, hi: AnyValue, n: usize, scale: u32) -> Option<bool> {
 /// What a Polars aggregate answered, as the value the row path gives:
 /// `count` is how many values a `mean` divides by, its `any` being their
 /// sum. `None` where it is not one the engine can take as it stands.
+#[cfg(feature = "columnar")]
 fn agg_value(func: Func, ty: S, any: AnyValue, count: Option<i64>) -> Option<Value> {
     // The dress a column wears is put back on, a Polars aggregate
     // answering a bare number (D69): the sum of percentages is a
@@ -6423,6 +6562,7 @@ const UNACCOUNTED: &str = " unaccounted for";
 
 /// Whether the test is true for any row of the frame, or cannot be had:
 /// either way the plan is not one to believe.
+#[cfg(feature = "columnar")]
 fn any_at_risk(frame: &DataFrame, risk: Expr) -> bool {
     frame
         .clone()
@@ -6436,6 +6576,7 @@ fn any_at_risk(frame: &DataFrame, risk: Expr) -> bool {
 
 /// Whether every null in a lowered column is one the columns it read
 /// account for. A flag that cannot be read at all counts as not.
+#[cfg(feature = "columnar")]
 fn accounted_for(out: &DataFrame) -> bool {
     out.column(UNACCOUNTED)
         .ok()
@@ -6632,6 +6773,7 @@ fn marks(func: Func, items: &[Value]) -> Vec<bool> {
 /// Which rows of `frame` the lowered filter `expr` is true of, as a mask:
 /// a plan of [`Engine::filter_plan`], run anywhere. `None` where Polars
 /// fails on it, and the engine answers it a row at a time instead.
+#[cfg(feature = "columnar")]
 pub fn run_filter_plan(frame: DataFrame, expr: Expr) -> Option<Vec<bool>> {
     let nrows = frame.height();
     let kept = frame

@@ -2937,6 +2937,7 @@ pub struct FilterJob {
     /// The columns' masks answered here, a row at a time.
     masks: Vec<Vec<bool>>,
     /// The columns' filters lowered to Polars, each with its frame.
+    #[cfg(feature = "columnar")]
     plans: Vec<(polars::prelude::DataFrame, polars::prelude::Expr)>,
     /// The grid's order of the rows, where it has been sorted.
     order: Option<Arc<Vec<usize>>>,
@@ -2961,6 +2962,7 @@ impl FilterJob {
         for mask in self.masks {
             and(mask);
         }
+        #[cfg(feature = "columnar")]
         for (frame, expr) in self.plans {
             and(crate::eval::run_filter_plan(frame, expr)?);
         }
@@ -2980,12 +2982,14 @@ pub struct SortJob {
     sheet: usize,
     col: usize,
     desc: bool,
+    #[cfg(feature = "columnar")]
     shown: polars::prelude::Series,
     /// The grid's order when the job was made: the sort is of that, and is
     /// not applied over another.
     before: Option<Arc<Vec<usize>>>,
 }
 
+#[cfg(feature = "columnar")]
 impl SortJob {
     /// The places of the rows as shown, in the order of the column: a
     /// stable `arg_sort`, as [`Document::sort_rows`] takes it.
@@ -3003,6 +3007,8 @@ impl SortJob {
             .collect()
     }
 }
+#[cfg(not(feature = "columnar"))]
+impl SortJob { pub fn run(&self) -> Vec<usize> { Vec::new() } }
 
 /// How a column of a [`SummaryJob`] is added up.
 enum Kind {
@@ -3018,6 +3024,7 @@ enum Kind {
 pub struct SummaryJob {
     rows: std::ops::Range<usize>,
     order: Option<Arc<Vec<usize>>>,
+    #[cfg(feature = "columnar")]
     columns: Vec<(polars::prelude::Column, Kind)>,
 }
 
@@ -3044,6 +3051,7 @@ impl Added {
     }
 }
 
+#[cfg(feature = "columnar")]
 impl SummaryJob {
     /// How many rows it covers: what the work is over.
     pub fn rows(&self) -> usize {
@@ -3132,6 +3140,8 @@ impl SummaryJob {
         })
     }
 }
+#[cfg(not(feature = "columnar"))]
+impl SummaryJob { pub fn rows(&self) -> usize { self.rows.len() } pub fn run(self) -> Option<Added> { None } }
 
 impl Document {
     /// A document that shows dates and times as the file writes them.
@@ -4305,7 +4315,8 @@ impl Document {
     /// a small selection, which reads only what it covers, and for columns
     /// this does not read alike: exact numbers other than whole ones, and a
     /// column whose values are converted to the sheet's type.
-    pub fn summary_job(
+#[cfg(feature = "columnar")]
+        pub fn summary_job(
         &self,
         sheet: usize,
         rows: std::ops::Range<usize>,
@@ -4347,6 +4358,13 @@ impl Document {
             columns,
         })
     }
+    #[cfg(not(feature = "columnar"))]
+    pub fn summary_job(
+        &self,
+        _sheet: usize,
+        _rows: std::ops::Range<usize>,
+        _cols: std::ops::Range<usize>,
+    ) -> Option<SummaryJob> { None }
 
     /// What a [`SummaryJob`] added up, as [`Document::summary`] says it.
     pub fn summary_from(&self, added: Added) -> Option<Summary> {
@@ -5366,6 +5384,7 @@ impl Document {
         let mut job = FilterJob {
             rows: 0,
             masks: Vec::new(),
+            #[cfg(feature = "columnar")]
             plans: Vec::new(),
             order: None,
         };
@@ -5387,9 +5406,13 @@ impl Document {
             };
             let node = omasheet_omx::check::compile_filter(engine.program(), sheet, c, text)
                 .map_err(|d| format!("{name}: {}", said(&d[0])))?;
-            match engine.filter_plan(sheet, &node) {
-                Some(plan) => job.plans.push(plan),
-                None => {
+            #[cfg(feature = "columnar")]
+            if let Some(plan) = engine.filter_plan(sheet, &node) {
+                job.plans.push(plan);
+                continue;
+            }
+            {
+                {
                     let mask = engine
                         .filter_mask(sheet, &node)
                         .map_err(|why| format!("{name}: {why}"))?;
@@ -5500,7 +5523,8 @@ impl Document {
     /// [`SortJob::run`] and then [`Document::finish_sort`]: the column, in
     /// the order shown. `None` where the sheet is not a table or Polars
     /// does not hold the column, and `sort_rows` sorts it here.
-    pub fn sort_job(&self, sheet: usize, col: usize, desc: bool) -> Option<SortJob> {
+#[cfg(feature = "columnar")]
+        pub fn sort_job(&self, sheet: usize, col: usize, desc: bool) -> Option<SortJob> {
         let t = self.snapshot.sheets.get(sheet)?;
         t.source.as_ref()?;
         let column = self.engine.as_ref()?.frame_column(sheet, col)?;
@@ -5528,6 +5552,8 @@ impl Document {
             before,
         })
     }
+    #[cfg(not(feature = "columnar"))]
+    pub fn sort_job(&self, _sheet: usize, _col: usize, _desc: bool) -> Option<SortJob> { None }
 
     /// Put a table in the order a [`SortJob`] found, `shown`: unless the
     /// table has changed since the job was made, and then it is sorted
@@ -7145,7 +7171,7 @@ impl Document {
                             .and_then(|k| {
                                 d.rows.iter().find_map(|cells| {
                                     let text = CellStyle::strip(&cells.get(k)?.text).1;
-                                    let (_, _, unit) = crate::dtype::quantity_of_text(text)?;
+                                    let (_, _, unit) = crate::unitcells::quantity_of_text(text)?;
                                     Some(unit.to_string())
                                 })
                             })

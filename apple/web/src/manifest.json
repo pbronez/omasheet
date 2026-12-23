@@ -1,0 +1,1 @@
+{ "id": "omasheet-grid-prototype", "name": "Omasheet grid prototype", "version": "0.0.1", "minAppVersion": "1.8.0", "description": "Opens .omx files in a grid. Throwaway prototype.", "author": "Omasheet fork", "isDesktopOnly": false }

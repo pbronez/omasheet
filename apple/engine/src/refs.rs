@@ -4,11 +4,14 @@
 
 use crate::BookState;
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
 /// A block of cells that a formula refers to. The rows and columns include
 /// both ends.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "swift", derive(uniffi::Record))]
 pub struct RefBox {
     /// Set for cells of another sheet. The rows and columns are then 0.
     pub other_sheet: Option<String>,
@@ -24,7 +27,9 @@ pub struct RefBox {
 }
 
 /// Text after a pick, and where the picked reference is in it.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "swift", derive(uniffi::Record))]
 pub struct PickEdit {
     pub text: String,
     pub start: u32,

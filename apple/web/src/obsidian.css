@@ -1,0 +1,7 @@
+.omasheet-view { padding: 0 !important; overflow: hidden !important; }
+.omasheet-view .og {
+  --og-bg: var(--background-primary); --og-bg-head: var(--background-secondary); --og-ink: var(--text-normal);
+  --og-faint: var(--text-muted); --og-line: var(--background-modifier-border); --og-accent: var(--interactive-accent);
+  --og-accent-soft: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.15); --og-error: var(--text-error);
+  --og-font: var(--font-interface);
+}
