@@ -8,6 +8,7 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     private let bannerText = NSTextField(wrappingLabelWithString: "")
     private let theirs = NSButton(title: "Use Theirs", target: nil, action: nil)
     private var can = (undo: false, redo: false)
+    private var test: SelfTest?
     private var sheet: SheetDocument? { document as? SheetDocument }
 
     convenience init() {
@@ -32,6 +33,10 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         can = (false, false)
         grid.open(text, folder: folder)
         window?.makeFirstResponder(grid.view)
+        if SelfTest.isOn, test == nil, let window, let sheet {
+            test = SelfTest(window, grid.view, sheet)
+            Task { await test?.run() }
+        }
     }
 
     func finish() async { await grid.finish() }
