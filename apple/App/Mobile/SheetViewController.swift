@@ -148,6 +148,8 @@ final class SheetViewController: UIViewController, UITextFieldDelegate {
 
     private func edit(_ text: String?) {
         guard let model else { return }
+        // Fast typing can reach the grid before the field has taken over.
+        if model.editing != nil, let text { field.insertText(text); return }
         model.edit(replacingWith: text)
         guard let editing = model.editing else { return }
         let numeric = model.cell(editing.cell)?.numeric == true && !editing.text.hasPrefix("=")

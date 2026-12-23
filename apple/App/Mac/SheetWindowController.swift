@@ -26,6 +26,7 @@ final class SheetWindowController: NSWindowController, NSTextFieldDelegate, NSWi
     private var model: SheetModel?
     private var opening = 0
     private var bench: Bench?
+    private var test: SelfTest?
     private var sheet: SheetDocument? { document as? SheetDocument }
     /// Set while text is put in a field from here, so it isn't taken as typing.
     private var filling = false
@@ -40,6 +41,8 @@ final class SheetWindowController: NSWindowController, NSTextFieldDelegate, NSWi
         window.delegate = self
         build(window)
     }
+
+    func windowDidBecomeKey(_ notification: Notification) { sheet?.lookOutside() }
 
     var isTyping: Bool { model?.editing != nil }
 
@@ -86,6 +89,10 @@ final class SheetWindowController: NSWindowController, NSTextFieldDelegate, NSWi
         window?.makeFirstResponder(grid)
         let arguments = CommandLine.arguments
         if arguments.contains("--plots"), plotHost == nil { togglePlots(nil) }
+        if SelfTest.isOn, test == nil, let window, let sheet {
+            test = SelfTest(window, sheet)
+            Task { try? await Task.sleep(for: .seconds(1)); await test?.run() }
+        }
         if arguments.contains("--bench") {
             Task { try? await Task.sleep(for: .seconds(1)); runBench(nil) }
         }
@@ -174,8 +181,9 @@ final class SheetWindowController: NSWindowController, NSTextFieldDelegate, NSWi
     private func showEditing() {
         guard let model else { return }
         guard let editing = model.editing else {
-            cellField.isHidden = true
+            // First, as hiding a field that has the keyboard gives it to no one.
             if bar.currentEditor() != nil || cellField.currentEditor() != nil { window?.makeFirstResponder(grid) }
+            cellField.isHidden = true
             fillBar()
             return
         }
@@ -356,6 +364,7 @@ final class SheetWindowController: NSWindowController, NSTextFieldDelegate, NSWi
         name.textColor = .secondaryLabelColor
         name.lineBreakMode = .byTruncatingTail
         tabs.trackingMode = .selectOne
+        tabs.setContentHuggingPriority(.required, for: .horizontal)
         tabs.target = self
         tabs.action = #selector(choseTab)
         status.textColor = .secondaryLabelColor
@@ -377,6 +386,8 @@ final class SheetWindowController: NSWindowController, NSTextFieldDelegate, NSWi
         let bottom = NSStackView(views: [tabs, status])
         bottom.edgeInsets = .init(top: 5, left: 8, bottom: 5, right: 8)
         bottom.distribution = .fill
+        status.setContentHuggingPriority(.init(1), for: .horizontal)
+        status.alignment = .right
 
         let body = NSView()
         corner.wantsLayer = true

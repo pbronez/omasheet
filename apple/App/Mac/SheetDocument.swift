@@ -55,21 +55,36 @@ final class SheetDocument: NSDocument {
         if operation != .saveToOperation && operation != .autosaveElsewhereOperation { saved = writing }
     }
 
-    // AppKit's own check looks at the file's date, which a sync can change
-    // alone. Ours looks at the text, and asks in the window.
     override func save(_ sender: Any?) {
         if conflict != nil { controller?.showConflict(); return }
+        super.save(sender)
+    }
+
+    // AppKit's own check looks at the file's date, which a sync can change
+    // alone. Ours looks at the text, in `writeSafely`, and asks in the window.
+    override func save(
+        to url: URL, ofType typeName: String, for operation: NSDocument.SaveOperationType,
+        completionHandler: @escaping (Error?) -> Void
+    ) {
+        if operation == .saveOperation || operation == .autosaveInPlaceOperation { takeDate() }
+        super.save(to: url, ofType: typeName, for: operation, completionHandler: completionHandler)
+    }
+
+    override func checkAutosavingSafety() throws { takeDate(); try super.checkAutosavingSafety() }
+
+    private func takeDate() {
         if let fileURL, let date = try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.modificationDate] as? Date {
             fileModificationDate = date
         }
-        super.save(sender)
     }
 
     override func presentedItemDidChange() {
         DispatchQueue.main.async { self.lookOutside() }
     }
 
-    private func lookOutside() {
+    /// Also called when the window comes to the front: macOS doesn't tell of a
+    /// change that closely follows our own save.
+    func lookOutside() {
         guard let fileURL, let saved else { return }
         var found: OutsideChange?
         NSFileCoordinator(filePresenter: self).coordinate(readingItemAt: fileURL, options: .withoutChanges, error: nil) {

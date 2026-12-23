@@ -13,7 +13,7 @@ final class GridView: NSView {
     // While picking a cell for a formula, a click must leave the text field
     // with the keyboard.
     override var acceptsFirstResponder: Bool { model?.isPicking != true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { SelfTest.isOn }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
