@@ -45,7 +45,8 @@ macdeployqt "$APP" -qmldir=omasheet-ui/qml
 # The web preview's plugin is copied, but not what it needs: Homebrew keeps
 # each Qt module in a directory of its own, and macdeployqt looks for this one
 # only when told of the plugin. Where Qt has no web view there is no plugin,
-# and links open in the browser.
+# and links open in the browser. The first pass prints "Cannot resolve
+# rpath" errors, which this and the clean-up below settle.
 WEBVIEW=$APP/Contents/PlugIns/quick/libqtwebviewquickplugin.dylib
 if [[ -f $WEBVIEW ]]; then
   macdeployqt "$APP" -qmldir=omasheet-ui/qml -executable="$WEBVIEW"
