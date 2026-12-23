@@ -154,6 +154,7 @@ ln -sfn /usr/share/omasheet/agent-skill/omasheet ~/.claude/skills/omasheet
 - [OMX in brief](docs/omx.md) — the language's grammar on one page
 - [Expressions](docs/expressions.md)
 - [The app and the command line](docs/app.md)
+- [Signing the Mac app yourself](docs/signing.md)
 - [XLSX, CSV, JSON and Markdown](docs/interop.md)
 - [`examples/`](examples) — worked files, each with its expected output
 - [`openspec/`](openspec) — the design and the specs

@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Sign the app macos/build made with your own Apple developer account, so that
+# macOS knows one version of it from the next as the same app, and it can have
+# a folder of its own in iCloud Drive. See docs/signing.md for what to set up.
+#
+#   macos/sign [PROFILE]
+#
+# PROFILE is a Developer ID provisioning profile. Without one it is
+# $OMASHEET_PROFILE, or ~/.config/omasheet/signing.provisionprofile. The bundle
+# ID, team, iCloud container and certificate are all read from it.
+#
+# Takes macos/dist/Omasheet.app and leaves macos/dist/signed/Omasheet.app.
+
+set -euo pipefail
+
+fail() { echo "macos/sign: $*" >&2; exit 1; }
+
+PROFILE=${1:-${OMASHEET_PROFILE:-$HOME/.config/omasheet/signing.provisionprofile}}
+[[ -f $PROFILE ]] || fail "no provisioning profile at $PROFILE: see docs/signing.md"
+PROFILE=$(cd "$(dirname "$PROFILE")" && pwd)/$(basename "$PROFILE")
+
+cd "$(dirname "$0")/.."
+
+BUILT=macos/dist/Omasheet.app
+APP=macos/dist/signed/Omasheet.app
+[[ -d $BUILT ]] || fail "$BUILT is not there: run macos/build first"
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+# What the profile says.
+PLIST=$WORK/profile.plist
+security cms -D -i "$PROFILE" -o "$PLIST" 2>/dev/null || fail "$PROFILE is not a provisioning profile"
+profile() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST" 2>/dev/null; }
+
+[[ $(profile ProvisionsAllDevices) == true ]] \
+  || fail "$PROFILE is not a Developer ID profile: choose Developer ID under Distribution when you make it"
+EXPIRES=$(plutil -extract ExpirationDate raw -o - "$PLIST")
+[[ $EXPIRES > $(date -u +%Y-%m-%dT%H:%M:%SZ) ]] || fail "$PROFILE expired on $EXPIRES"
+
+TEAM=$(profile Entitlements:com.apple.developer.team-identifier) || fail "the profile names no team"
+APP_ID=$(profile Entitlements:com.apple.application-identifier) || fail "the profile names no app"
+BUNDLE_ID=${APP_ID#*.}
+[[ $BUNDLE_ID != *'*'* ]] || fail "the profile is for any app ($BUNDLE_ID): make one for an explicit App ID"
+CONTAINER=$(profile Entitlements:com.apple.developer.icloud-container-identifiers:0) || CONTAINER=
+
+# The certificate: the one in the profile whose key is in the keychain. It is
+# named by its fingerprint, since two certificates can have the same name.
+security find-identity -v -p codesigning > "$WORK/identities"
+IDENTITY=
+COUNT=$(plutil -extract DeveloperCertificates raw -o - "$PLIST")
+for ((i = 0; i < COUNT; i++)); do
+  sha=$(plutil -extract "DeveloperCertificates.$i" raw -o - "$PLIST" | base64 -D | shasum -a 1 \
+    | cut -d' ' -f1 | tr '[:lower:]' '[:upper:]')
+  if grep -q " $sha " "$WORK/identities"; then
+    IDENTITY=$sha
+    break
+  fi
+done
+[[ -n $IDENTITY ]] || fail "no certificate in the profile is in your keychain with its private key, and still valid"
+
+echo "Bundle ID:        $BUNDLE_ID"
+echo "iCloud container: ${CONTAINER:-none in the profile, so no iCloud folder}"
+echo "Certificate:      $IDENTITY"
+
+rm -rf macos/dist/signed
+mkdir -p macos/dist/signed
+ditto "$BUILT" "$APP"
+xattr -cr "$APP"
+
+# Its own identity. The type of an .omx file stays the same in every build.
+INFO=$APP/Contents/Info.plist
+info() { /usr/libexec/PlistBuddy -c "$1" "$INFO"; }
+info "Set :CFBundleIdentifier $BUNDLE_ID"
+# iCloud Drive reads the container's settings again only when this has gone up.
+if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
+  fail "this clone is shallow, so its commits cannot be counted: git fetch --unshallow"
+fi
+info "Set :CFBundleVersion $(git rev-list --count HEAD)"
+cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+
+ENTITLEMENTS=$WORK/entitlements.plist
+entitle() { /usr/libexec/PlistBuddy -c "Add :$1" "$ENTITLEMENTS" >/dev/null; }
+entitle "com.apple.application-identifier string $APP_ID"
+entitle "com.apple.developer.team-identifier string $TEAM"
+if [[ -n $CONTAINER ]]; then
+  for key in icloud-container-identifiers ubiquity-container-identifiers; do
+    entitle "com.apple.developer.$key array"
+    entitle "com.apple.developer.$key:0 string $CONTAINER"
+  done
+  entitle "com.apple.developer.icloud-services array"
+  entitle "com.apple.developer.icloud-services:0 string CloudDocuments"
+  entitle "com.apple.developer.icloud-container-environment string Production"
+
+  # Shown in iCloud Drive as a folder called Omasheet.
+  info "Add :NSUbiquitousContainers dict"
+  info "Add :NSUbiquitousContainers:$CONTAINER dict"
+  info "Add :NSUbiquitousContainers:$CONTAINER:NSUbiquitousContainerIsDocumentScopePublic bool true"
+  info "Add :NSUbiquitousContainers:$CONTAINER:NSUbiquitousContainerName string Omasheet"
+  info "Add :NSUbiquitousContainers:$CONTAINER:NSUbiquitousContainerSupportedFolderLevels string Any"
+fi
+
+# From the inside out, as Apple asks: loose libraries and plugins, then the
+# frameworks, then the app. --deep would give them all the app's entitlements.
+echo "Signing. If macOS asks to let codesign use your key, choose Always Allow:"
+echo "there are over a hundred files, and Allow is for one."
+sign() { codesign --force --sign "$IDENTITY" --options runtime --timestamp "$@" 2>> "$WORK/codesign.log" \
+  || { cat "$WORK/codesign.log" >&2; fail "could not sign ${*: -1}"; }; }
+find "$APP/Contents" -type f ! -path '*.framework/*' ! -path "$APP/Contents/MacOS/omasheet" -print0 \
+  | while IFS= read -r -d '' f; do
+      if file -b "$f" | grep -q '^Mach-O'; then sign "$f"; fi
+    done
+find "$APP/Contents" -depth -type d -name '*.framework' -print0 \
+  | while IFS= read -r -d '' f; do sign "$f"; done
+sign --entitlements "$ENTITLEMENTS" "$APP"
+
+codesign --verify --deep --strict "$APP" || fail "the signature does not verify"
+# macOS kills an app whose entitlements its profile does not allow.
+[[ $("$APP/Contents/MacOS/omasheet" eval '1/3 + 1/6') == 1/2 ]] \
+  || fail "the signed app does not run: its entitlements may not match the profile"
+
+echo "Signed: $APP"
