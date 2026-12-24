@@ -141,8 +141,8 @@ fn eval_against_a_file() {
     let expr = "Orders[Total; Region == 'US'].sum()";
     let flag = omasheet(&["eval", "--file", "examples/orders.omx", expr]);
     let positional = omasheet(&["eval", "examples/orders.omx", expr]);
-    assert_eq!(stdout(&flag), "74.47USD\n");
-    assert_eq!(stdout(&positional), "74.47USD\n");
+    assert_eq!(stdout(&flag), "74.47 USD\n");
+    assert_eq!(stdout(&positional), "74.47 USD\n");
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn eval_from_standard_input() {
         .write_all(b"Sales.Revenue.mean()\n")
         .unwrap();
     let out = child.wait_with_output().unwrap();
-    assert_eq!(stdout(&out), "11733.33USD\n");
+    assert_eq!(stdout(&out), "11,733.33 USD\n");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 const VatRate = 20%
-const Everything = 219.47USD
-const Large = 45.00USD
+const Everything = 219.47 USD
+const Large = 45.00 USD
 
 sheet Customers
 

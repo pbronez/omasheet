@@ -1015,3 +1015,85 @@ fn a_ratio_is_a_level_and_back() {
     assert!(fails("5m.dB()").contains("needs a ratio"));
     assert!(fails("10.dB('volts')").contains("'power' or 'amplitude'"));
 }
+
+#[test]
+fn a_star_shortens_money_by_the_scale_that_suits_it() {
+    for (amount, want) in [
+        ("0", "$0.00"),
+        ("950.25", "$950.25"),
+        ("999.99", "$999.99"),
+        // Rounded up to a thousand, it is one of the next.
+        ("999.996", "$1k"),
+        ("1000", "$1k"),
+        ("1500", "$1.5k"),
+        ("12345.67", "$12.3k"),
+        ("706000", "$706k"),
+        ("706400", "$706.4k"),
+        ("999960", "$1M"),
+        ("1250000", "$1.3M"),
+        ("66000000", "$66M"),
+        ("1200000000", "$1.2B"),
+        ("1200000000000", "$1.2T"),
+        // Past the last scale the number grows.
+        ("1200000000000000", "$1200T"),
+    ] {
+        assert_eq!(shown(&format!("(${amount}).fmt('*$USD')")), want);
+        if amount != "0" {
+            assert_eq!(
+                shown(&format!("(-${amount}).fmt('*$USD')")),
+                format!("-{want}")
+            );
+        }
+    }
+    // Without its sign, and with it after.
+    assert_eq!(shown("($706000).fmt('*USD')"), "706k USD");
+    assert_eq!(shown("($950.25).fmt('*USD')"), "950.25 USD");
+    assert_eq!(shown("(706000JPY).fmt('*$>JPY')"), "706k¥");
+    assert_eq!(shown("(706000CHF).fmt('*$CHF')"), "706k CHF");
+    // The places a format gives are kept to, and rounding still steps up.
+    assert_eq!(shown("($1250000).fmt('*$USD; .2f')"), "$1.25M");
+    assert_eq!(shown("($706000).fmt('*$USD; .1f')"), "$706.0k");
+    assert_eq!(shown("($999600).fmt('*$USD; .0f')"), "$1M");
+}
+
+#[test]
+fn a_column_of_short_money_keeps_its_whole_amounts() {
+    let text = "sheet S\n\nP : Currency[*$USD]\n\n| P |\n| --- |\n| $706400.25 |\n| $950.25 |\n";
+    let out = view("t.omx", text);
+    assert!(out.ok(), "{}", out.errors.join("\n"));
+    assert!(out.output.contains("$706.4k"), "{}", out.output);
+    assert!(out.output.contains("$950.25"), "{}", out.output);
+    // A total is of the amounts, not of what is shown.
+    let total = eval(
+        Some(("t.omx", text)),
+        "<expression>",
+        "S.P.sum() == $707350.50",
+    );
+    assert_eq!(total.output.trim_end(), "true");
+}
+
+#[test]
+fn money_with_no_format_is_grouped_and_its_code_set_apart() {
+    assert_eq!(shown("$706000"), "706,000.00 USD");
+    assert_eq!(shown("-$1234.5"), "-1,234.50 USD");
+    assert_eq!(shown("$5"), "5.00 USD");
+    assert_eq!(shown("0.5BTC"), "0.5000000 BTC");
+    assert_eq!(shown("1234567JPY"), "1,234,567.00 JPY");
+    // A cup is a volume, not a Cuban peso.
+    assert_eq!(shown("2cup"), "2e0cup");
+    // In full, and as text, it is what a file writes.
+    assert_eq!(full("$706000"), "706000USD");
+    assert_eq!(shown("($706000).String()"), "706000USD");
+    // A sheet shows it so too, and by the usual format, and with the code
+    // in the head; a format that says more has its own way.
+    let text = "sheet S[general]\n\nA : Currency[USD]\nB : Currency[$USD]\nC : Currency[USD; .2f]\n\n\
+        | A | B | C | D |\n| - | - | - | - |\n| $1234.5 | $1234.5 | $1234.5 | $1234.5 |\n";
+    let out = view("t.omx", text);
+    assert!(out.ok(), "{}", out.errors.join("\n"));
+    let row = out.output.lines().last().unwrap().to_string();
+    let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+    assert_eq!(
+        cells,
+        ["1,234.50 USD", "$1234.50", "1234.50", "1,234.50 USD"]
+    );
+}

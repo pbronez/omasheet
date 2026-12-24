@@ -80,7 +80,7 @@ All take the SI prefixes: `Mtok`, `PFLOPS`, `TOPS`, `kIOPS`, `Mpx`, `Gbps`. Each
 > 1000tok / 20s
 5e1tok.s^-1
 > 2Mtok * 3USD.Mtok^-1
-6.00USD
+6.00 USD
 ```
 
 A named rate stays as it is written in a product or quotient, so ask for the unit wanted: `(1MiB / 1Mbps).to('s')` is `8.388608e0s`.

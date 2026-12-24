@@ -14,7 +14,7 @@
 | `Complex` | each part as a `Float`; a format, `Complex[.2f]`, shows both parts by it | `3e0+4e0i`, `3.00+4.00i` in `Complex[.2f]` |
 | `Quantity` | the number as a `Float` or `Scientific`, the unit as a file writes it | `5.3e0kg`, `9.81e0m.s^-2` |
 | `Percent` | every digit, as a `Decimal`; a format, `Percent[.1f]`, shows that many places | `41.6666666666666667%`, `12.5%`, `41.7%` in `Percent[.1f]` |
-| `Currency` | the currency's places | `33.33USD` |
+| `Currency` | the currency's places, the whole part grouped in threes by your locale's separator, and its code set apart by a space | `1,234.50 USD` |
 
 - A column of quantities with a unit says it once, in its head, `I [kg]`, and its cells are numbers.
 - The app groups the whole part of an `Integer` and a `Decimal` by your locale's separator from five digits, `12,345`. A file does not.
@@ -35,7 +35,8 @@
 | `Float` | the noise removed first: `sin(pi)` is `0·` and `100e0 * 1.1e0` is `110` |
 | `Complex` | each part as above, marked once: `0+1.414i·` |
 | `Scientific` | the uncertainty sets the digits: `10.50(30)` |
-| Quantity, duration, money | the number as above, the mark after the unit: `1.571rad·`, `3.333m⋅s⁻¹·` |
+| Quantity, duration | the number as above, the mark after the unit: `1.571rad·`, `3.333m⋅s⁻¹·` |
+| Money | as with no format, `1,234.50 USD` |
 | `Percent` | two places, marked where cut: `41.67%·`, and `12.5%` as it is |
 | Anything else | as with no format |
 
