@@ -19,7 +19,7 @@ final class SheetDocument: UIDocument {
     var onReplaced: ((String) -> Void)?
     var onConflict: (() -> Void)?
     var onProblem: ((String) -> Void)?
-    var isTyping: () -> Bool = { false }
+    var hasNewWork: () -> Bool = { false }
 
     func edited(_ text: String) {
         let clean = locked { _text = text; return text == _saved }
@@ -90,7 +90,7 @@ final class SheetDocument: UIDocument {
         guard locked({ _saved == saved }) else { return }
         if case .changed(let theirs) = change {
             if theirs == text { locked { _saved = theirs }; return }
-            if text == saved, !isTyping() { useTheirs(theirs); return }
+            if text == saved, !hasNewWork() { useTheirs(theirs); return }
         }
         report(change)
     }
@@ -112,9 +112,9 @@ final class SheetDocument: UIDocument {
     }
 
     /// Overwrites the version that was shown to be there, and no later one.
-    func keepMine() {
+    func keepMine(over shown: OutsideChange) {
         locked {
-            if case .changed(let theirs) = _conflict { _saved = theirs }
+            if case .changed(let theirs) = shown { _saved = theirs }
             _conflict = nil
         }
         updateChangeCount(.done)

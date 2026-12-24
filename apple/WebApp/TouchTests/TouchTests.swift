@@ -6,7 +6,7 @@ import XCTest
 ///     TEST_RUNNER_SHEET=/tmp/try/long.omx xcodebuild test -project Omasheet-Touch.xcodeproj -scheme TouchTests -destination id=…
 @MainActor
 final class TouchTests: XCTestCase {
-    private let app = XCUIApplication(bundleIdentifier: "local.omasheet.webgrid")
+    private let app = XCUIApplication(bundleIdentifier: "local.omasheet.prototype.web")
     private var web: XCUIElement { app.webViews.firstMatch }
     private var bar: XCUIElement { app.textFields["Cell contents"] }
     private var url: URL { URL(filePath: ProcessInfo.processInfo.environment["SHEET"] ?? "") }
@@ -60,25 +60,52 @@ final class TouchTests: XCTestCase {
         try await Task.sleep(for: .seconds(4))
         XCTAssertFalse(app.buttons["Keep Mine"].exists, "e. reloads by itself")
         shot("6-reloaded")
-        try await edit("mine")
-        try outside("A00001", "THEIRS2")
+        try await edit("mine") { try outside("A00001", "THEIRS2") }
         XCTAssert(app.buttons["Keep Mine"].waitForExistence(timeout: 30), "e. asks")
         XCTAssert(disk.contains("THEIRS2") && !disk.contains("mine"), "e. nothing is overwritten")
         shot("7-conflict")
         app.buttons["Keep Mine"].tap()
         try await Task.sleep(for: .seconds(3))
         XCTAssert(disk.contains("mine"), "e. Keep Mine")
-        try await edit("other")
-        try outside("A00003", "THEIRS3")
+        try await edit("other") { try outside("A00003", "THEIRS3") }
         XCTAssert(app.buttons["Use Theirs"].waitForExistence(timeout: 30), "e. asks again")
         app.buttons["Use Theirs"].tap()
         try await Task.sleep(for: .seconds(3))
         XCTAssert(disk.contains("THEIRS3") && !disk.contains("other"), "e. Use Theirs")
     }
 
+    /// The engine needs a second for an edit in the long file. A change from
+    /// outside in that second must not replace the edit.
+    func testKeepsAnEditBeingWorkedOut() async throws {
+        for (i, new) in ["first", "second", "third"].enumerated() {
+            try await edit(new, wait: false) {}
+            try outside("A0000\(i + 5)", "THEIRS\(i)")
+            let keep = app.buttons["Keep Mine"]
+            XCTAssert(keep.waitForExistence(timeout: 10) || disk.contains(new), "\(new) is not lost")
+            if keep.exists { keep.tap() }
+            try await Task.sleep(for: .seconds(3))
+            XCTAssert(disk.contains(new), "\(new) is saved")
+        }
+    }
+
+    /// Whether fast typing loses keys, once the keyboard is up and as it comes up.
+    func testKeepsEveryKey() async throws {
+        tap(0.5, 3); tap(0.5, 3)
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard opens")
+        let before = text
+        app.typeText("abcdefghijklmnopqrstuvwxyz")
+        XCTAssertEqual(text, before + "abcdefghijklmnopqrstuvwxyz", "as the keyboard comes up")
+        clear()
+        for _ in 0..<3 {
+            app.typeText("abcdefghijklmnopqrstuvwxyz")
+            XCTAssertEqual(text, "abcdefghijklmnopqrstuvwxyz", "with the keyboard up")
+            clear()
+        }
+    }
+
     func testShowsAPlot() async throws {
-        app.buttons["Plot: ByRegion"].tap()
-        XCTAssert(app.images["Plot ByRegion"].waitForExistence(timeout: 10), "f. shows a plot")
+        app.switches["Plot: ByRegion"].tap()
+        XCTAssert(app.otherElements["Plot ByRegion"].waitForExistence(timeout: 10), "f. shows a plot")
         shot("8-plot")
     }
 
@@ -92,15 +119,23 @@ final class TouchTests: XCTestCase {
         usleep(600_000)
     }
 
-    private func clear() { app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count)) }
+    /// One delete can be lost while the keyboard comes up, so it looks again.
+    private func clear() {
+        for _ in 0..<3 where !text.isEmpty {
+            app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
+        }
+        XCTAssertEqual(text, "", "the cell is cleared")
+    }
 
-    private func edit(_ new: String) async throws {
+    /// `meanwhile` comes before the edit is accepted, as iOS may save it at any time after.
+    private func edit(_ new: String, wait: Bool = true, meanwhile: () throws -> Void) async throws {
         tap(0.5, 2)
         if !app.keyboards.firstMatch.exists { tap(0.5, 2) }
         clear()
         app.typeText(new)
+        try meanwhile()
         app.buttons["Accept"].tap()
-        try await Task.sleep(for: .seconds(1.5))
+        if wait { try await Task.sleep(for: .seconds(1.5)) }
     }
 
     /// Another program, which puts a new file in place of the old.

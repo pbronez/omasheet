@@ -26,7 +26,7 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
 
     func windowDidBecomeKey(_ notification: Notification) { sheet?.lookOutside() }
 
-    var isTyping: Bool { grid.isTyping }
+    var hasNewWork: Bool { grid.hasNewWork }
 
     func open(_ text: String, folder: URL?) {
         banner.isHidden = true
@@ -83,7 +83,12 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     }
 
     @objc private func useTheirs() { sheet?.useTheirs(); banner.isHidden = true }
-    @objc private func keepMine() { banner.isHidden = true; sheet?.keepMine() }
+    @objc private func keepMine() {
+        guard let shown = sheet?.conflict else { return }
+        banner.isHidden = true
+        // The engine may still be working out the edit to keep.
+        Task { await finish(); sheet?.keepMine(over: shown) }
+    }
     @objc private func saveCopy() { sheet?.saveTo(nil) }
 
     private func build(_ window: NSWindow) {

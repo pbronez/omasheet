@@ -9,6 +9,10 @@ final class WebGrid: NSObject, WKScriptMessageHandlerWithReply {
     var onEdited: ((String) -> Void)?
     var onUndoState: ((_ undo: Bool, _ redo: Bool) -> Void)?
     private(set) var isTyping = false
+    /// Edits asked for whose text hasn't been taken yet. The engine can need a
+    /// second, and until then the document looks as if it had nothing unsaved.
+    private var underway = 0
+    var hasNewWork: Bool { isTyping || underway > 0 }
     /// Requests wait for this, so the page can load while the file opens.
     private var engine: Task<Engine, Error>?
     /// The last text taken from the engine, so a save can wait for it.
@@ -33,6 +37,7 @@ final class WebGrid: NSObject, WKScriptMessageHandlerWithReply {
         let first = engine == nil
         engine = Task { try await Engine.open(text: text, folder: folder) }
         isTyping = false
+        underway = 0
         if first {
             let page = Bundle.main.url(forResource: "grid", withExtension: "html")!
             view.loadFileURL(page, allowingReadAccessTo: page)
@@ -40,8 +45,18 @@ final class WebGrid: NSObject, WKScriptMessageHandlerWithReply {
             Task { await run("reload") }
         }
         if CommandLine.arguments.contains("--bench"), first {
+            #if os(iOS)
+            UIApplication.shared.isIdleTimerDisabled = true
+            #endif
+            let file = FileManager.default.temporaryDirectory.appending(path: "bench.json")
+            try? FileManager.default.removeItem(at: file)
             Task {
-                while await run("bench") == nil { try? await Task.sleep(for: .seconds(1)) }
+                var result: String?
+                while result == nil {
+                    result = await run("bench")
+                    if result == nil { try? await Task.sleep(for: .seconds(1)) }
+                }
+                try? result?.write(to: file, atomically: true, encoding: .utf8)
                 exit(0)
             }
         }
@@ -70,19 +85,32 @@ final class WebGrid: NSObject, WKScriptMessageHandlerWithReply {
         switch message.name {
         case "typing":
             isTyping = body == "true"
+            #if os(iOS)
+            if !isTyping { view.becomeFirstResponder() }
+            #endif
         case "changed":
             guard let engine = try? await engine?.value else { break }
             let state = engine.state
             onUndoState?(state.canUndo, state.canRedo)
             let taking = Task {
                 if let text = try? await engine.text() { onEdited?(text) }
+                underway = max(0, underway - 1)
             }
             self.taking = taking
         default:
+            struct Asked: Decodable { let `do`: String }
+            struct Done: Decodable { let changed: Bool }
+            let call = try? JSONDecoder().decode(Asked.self, from: Data(body.utf8)).do
+            let edits = ["setCell", "undo", "redo"].contains(call)
+            if edits { underway += 1 }
             do {
                 guard let engine else { return (nil, "no file is open") }
-                return (try await engine.value.answer(body), nil)
+                let answer = try await engine.value.answer(body)
+                // After a change the page sends "changed", which takes the text.
+                if edits, (try? JSONDecoder().decode(Done.self, from: Data(answer.utf8)))?.changed != true { underway = max(0, underway - 1) }
+                return (answer, nil)
             } catch {
+                if edits { underway = max(0, underway - 1) }
                 return (nil, error.localizedDescription)
             }
         }

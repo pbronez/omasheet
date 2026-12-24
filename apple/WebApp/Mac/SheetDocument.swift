@@ -115,7 +115,7 @@ final class SheetDocument: NSDocument {
         }
         guard let found else { return }
         if case .changed(let theirs) = found, theirs == text { self.saved = theirs; return }
-        if case .changed(let theirs) = found, !isDocumentEdited, controller?.isTyping != true {
+        if case .changed(let theirs) = found, !isDocumentEdited, controller?.hasNewWork != true {
             take(theirs)
         } else {
             show(found)
@@ -142,10 +142,9 @@ final class SheetDocument: NSDocument {
     }
 
     /// Overwrites the version that was shown to be there, and no later one.
-    func keepMine() {
-        guard let conflict else { return }
-        if case .changed(let theirs) = conflict { saved = theirs }
-        if case .missing = conflict { saved = nil }
+    func keepMine(over shown: OutsideChange) {
+        if case .changed(let theirs) = shown { saved = theirs }
+        if case .missing = shown { saved = nil }
         self.conflict = nil
         updateChangeCount(.changeDone)
         save(nil)

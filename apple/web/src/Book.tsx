@@ -3,6 +3,7 @@ import {
   type DataEditorRef, type GridCell, type GridColumn, type GridSelection, type Rectangle, type Theme,
 } from "@glideapps/glide-data-grid";
 import * as React from "react";
+import { flushSync } from "react-dom";
 import type { At, Backend, BookState, Edited, PickEdit, RefBox } from "./backend";
 import { Pages } from "./pages";
 import { ScrollTimer } from "./stats";
@@ -221,7 +222,9 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
     const start = text ?? pages.cell(...at)?.source ?? "";
     grid.current?.scrollTo(cell[0], cell[1]);
     setBox(grid.current?.getBounds(cell[0], cell[1]));
-    edit({ at, sheet, text: start, selection: [start.length, start.length], place: touch ? "bar" : place });
+    const opened: Editing = { at, sheet, text: start, selection: [start.length, start.length], place: touch ? "bar" : place };
+    // iOS opens the keyboard only for a field focused during the tap itself.
+    if (touch) flushSync(() => edit(opened)); else edit(opened);
   };
 
   const active = editing && (editing.place === "cell" ? cellInput : barInput);
@@ -272,17 +275,19 @@ export const Book = React.forwardRef<Handle, Options>(function Book(
   };
 
   // While a formula is typed the grid must not take the keyboard away: on
-  // iPhone that would close it.
+  // iPhone and iPad that can close it. The grid focuses its canvas, or a
+  // hidden cell in it which is there for VoiceOver.
   React.useEffect(() => {
     const el = root.current?.querySelector(".og-grid");
     if (!editing || !el) return;
     const keep = (e: Event) => e.preventDefault();
     const canvas = el.querySelector("canvas");
     el.addEventListener("mousedown", keep, true);
-    if (canvas) canvas.focus = () => {};
+    const focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (options) { if (!canvas?.contains(this)) focus.call(this, options); };
     return () => {
       el.removeEventListener("mousedown", keep, true);
-      if (canvas) delete (canvas as Partial<HTMLElement>).focus;
+      HTMLElement.prototype.focus = focus;
       // Only now, as the grid refuses it while a cell is being typed in.
       if (!touch) grid.current?.focus();
     };

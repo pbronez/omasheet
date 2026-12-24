@@ -24,9 +24,16 @@ final class SheetViewController: UIViewController {
         document.onReplaced = { [weak self] in self?.open($0) }
         document.onConflict = { [weak self] in self?.showConflict() }
         document.onProblem = { [weak self] in self?.show("Not saved. \($0)", choices: false) }
-        document.isTyping = { [weak self] in self?.grid.isTyping == true }
+        document.hasNewWork = { [weak self] in self?.grid.hasNewWork == true }
         NotificationCenter.default.addObserver(self, selector: #selector(activated), name: UIScene.didActivateNotification, object: nil)
         open(document.text)
+    }
+
+    // The grid cancels its taps, so WebKit doesn't do this by itself, and iOS
+    // then keeps the keyboard closed when a tap starts an edit.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        grid.view.becomeFirstResponder()
     }
 
     private func open(_ text: String) {
@@ -83,8 +90,10 @@ final class SheetViewController: UIViewController {
 
         theirs = UIButton(configuration: .bordered(), primaryAction: UIAction(title: "Use Theirs") { [weak self] _ in self?.document.useTheirs() })
         let mine = UIButton(configuration: .bordered(), primaryAction: UIAction(title: "Keep Mine") { [weak self] _ in
-            self?.banner.isHidden = true
-            self?.document.keepMine()
+            guard let self, let shown = document.conflict else { return }
+            banner.isHidden = true
+            // The engine may still be working out the edit to keep.
+            Task { await self.grid.finish(); self.document.keepMine(over: shown) }
         })
         bannerText.numberOfLines = 0
         bannerText.font = .preferredFont(forTextStyle: .footnote)

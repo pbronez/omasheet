@@ -12,6 +12,7 @@
 .og-bar, .og-tabs, .og-keys { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--og-bg-head); }
 .og-bar { border-bottom: 1px solid var(--og-line); }
 .og-tabs { border-top: 1px solid var(--og-line); overflow-x: auto; white-space: nowrap; }
+.og-tabs > * { flex: none; }
 .og-where { color: var(--og-faint); min-width: 8em; overflow: hidden; text-overflow: ellipsis; }
 .og input { font: inherit; color: inherit; background: var(--og-bg); border: 1px solid var(--og-line); border-radius: 5px; padding: 3px 7px; }
 .og-bar input { flex: 1; min-width: 0; font-family: ui-monospace, monospace; }
