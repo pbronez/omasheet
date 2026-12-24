@@ -15,6 +15,15 @@ final class WebGrid: NSObject, WKScriptMessageHandlerWithReply {
     var hasNewWork: Bool { isTyping || underway > 0 }
     /// Requests wait for this, so the page can load while the file opens.
     private var engine: Task<Engine, Error>?
+    /// Milliseconds from the app's start to its first rows, for the timings.
+    private var firstRows = 0.0
+    private static func sinceLaunch() -> Double {
+        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride
+        var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return 0 }
+        let start = info.kp_proc.p_starttime
+        return (Date().timeIntervalSince1970 - Double(start.tv_sec) - Double(start.tv_usec) / 1e6) * 1000
+    }
     /// The last text taken from the engine, so a save can wait for it.
     private var taking: Task<Void, Never>?
 
@@ -56,7 +65,12 @@ final class WebGrid: NSObject, WKScriptMessageHandlerWithReply {
                     result = await run("bench")
                     if result == nil { try? await Task.sleep(for: .seconds(1)) }
                 }
-                try? result?.write(to: file, atomically: true, encoding: .utf8)
+                var facts = ["launch_to_rows_ms": firstRows]
+                #if os(iOS)
+                facts["display_hz"] = Double(UIScreen.main.maximumFramesPerSecond)
+                #endif
+                let more = facts.map { "\"\($0)\":\(Int($1))," }.joined()
+                try? ("{" + more + result!.dropFirst()).write(to: file, atomically: true, encoding: .utf8)
                 exit(0)
             }
         }
@@ -106,6 +120,7 @@ final class WebGrid: NSObject, WKScriptMessageHandlerWithReply {
             do {
                 guard let engine else { return (nil, "no file is open") }
                 let answer = try await engine.value.answer(body)
+                if firstRows == 0, call == "rows" { firstRows = Self.sinceLaunch() }
                 // After a change the page sends "changed", which takes the text.
                 if edits, (try? JSONDecoder().decode(Done.self, from: Data(answer.utf8)))?.changed != true { underway = max(0, underway - 1) }
                 return (answer, nil)

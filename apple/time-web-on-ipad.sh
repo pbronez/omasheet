@@ -2,12 +2,12 @@
 # Builds the web grid prototype, installs it on a connected iPad or iPhone, and
 # times scrolling and edits there. Keep the device unlocked while it runs.
 #
-#   apple/time-web-on-ipad.sh build <team id> <build folder>
+#   apple/time-web-on-ipad.sh build <hardware id> <team id> <build folder>
 #   apple/time-web-on-ipad.sh run <device> <build folder> [file.omx]
 #
-# "build" only signs, so the device needn't be there. Xcode may register the app
-# with your developer team; the device must be registered already. "run" installs
-# the app. <device> is a name or identifier from `xcrun devicectl list devices`.
+# "build" signs with a profile that is already on this Mac, and registers nothing.
+# "run" installs the app. <hardware id> is the UDID, and <device> is a name or
+# identifier, both from `xcrun devicectl list devices`.
 # The file is copied to the app's Documents folder; without one it is big.omx.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,8 +16,7 @@ app=local.omasheet.prototype.web
 case $1 in
 build)
     xcodebuild -project "$here/WebApp/Omasheet.xcodeproj" -scheme OmasheetMobile -configuration Release \
-        -destination 'generic/platform=iOS' -derivedDataPath "$3" \
-        DEVELOPMENT_TEAM="$2" -allowProvisioningUpdates -quiet build
+        -destination "id=$2" -derivedDataPath "$4" DEVELOPMENT_TEAM="$3" -quiet build
     ;;
 run)
     device=$2 build=$3 file=${4:-$3/big.omx}
