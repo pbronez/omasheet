@@ -99,6 +99,10 @@ It releases the tip of `main` on GitHub, whatever is in your checkout, and build
 own try at that version, uploads the app as a draft, and has the "Mac publish" workflow
 publish it once the tests have passed. `macos/release --no-publish` only makes the app.
 
+The app then needs a macOS about as new as yours, because Homebrew's Qt is built for the
+macOS it is installed on. GitHub builds on macOS 15, so its releases run on older Macs than
+one made on macOS 27. The app and the Homebrew cask both say which macOS they need.
+
 If your Apple key is not called `omasheet` in the keychain, give its name in
 `OMASHEET_NOTARY_PROFILE`.
 

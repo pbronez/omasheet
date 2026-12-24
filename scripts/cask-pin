@@ -26,10 +26,25 @@ trap 'rm -f "$ZIP"' EXIT
 curl -fsSL -o "$ZIP" "https://github.com/pbronez/omasheet/releases/download/$TAG/omasheet-macos-arm64.zip"
 SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
 
+# Which macOS the app needs depends on the Mac that built it. Homebrew only
+# knows whole versions, by name; macOS itself checks the rest, such as the .2 of
+# 27.2, when the app is opened.
+NEEDS=$(unzip -p "$ZIP" Omasheet.app/Contents/Info.plist \
+  | perl -0ne 'print $1 if m|<key>LSMinimumSystemVersion</key>\s*<string>([\d.]+)</string>|')
+case ${NEEDS%%.*} in
+  13) MACOS=ventura ;;
+  14) MACOS=sonoma ;;
+  15) MACOS=sequoia ;;
+  26) MACOS=tahoe ;;
+  27) MACOS=golden_gate ;;
+  *) echo "The app needs macOS '$NEEDS', which has no name here: add Homebrew's to scripts/cask-pin" >&2; exit 1 ;;
+esac
+
 # perl, as sed -i differs between macOS and Linux.
-VERSION="$VERSION" SHA="$SHA" perl -pi -e '
+VERSION="$VERSION" SHA="$SHA" MACOS="$MACOS" perl -pi -e '
   s|^  version ".*"|  version "$ENV{VERSION}"|;
   s|^  sha256 ".*"|  sha256 "$ENV{SHA}"|;
+  s|^  depends_on macos: :\w+|  depends_on macos: :$ENV{MACOS}|;
 ' "$CASK"
 
-echo "$CASK is now $VERSION"
+echo "$CASK is now $VERSION, for macOS $NEEDS or later"

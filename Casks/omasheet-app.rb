@@ -1,5 +1,5 @@
 cask "omasheet-app" do
-  # version and sha256 are rewritten by scripts/cask-pin.
+  # version, sha256 and the macOS it needs are rewritten by scripts/cask-pin.
   version "0.0.0.0"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
@@ -9,7 +9,7 @@ cask "omasheet-app" do
   homepage "https://github.com/pbronez/omasheet"
 
   depends_on arch: :arm64
-  depends_on macos: :sequoia # the bundled Qt is Homebrew's, built for the Mac that made the release
+  depends_on macos: :sequoia
 
   app "Omasheet.app"
   binary "#{appdir}/Omasheet.app/Contents/MacOS/omasheet"

@@ -11,7 +11,7 @@ There are two ways to install it. Use one, not both:
 | Upgrading | Downloads the finished app | Compiles it on your Mac |
 | Signed and notarized | Yes | No |
 | Qt | Inside the app | Homebrew's |
-| Needs | Apple silicon, macOS 15 or later | macOS |
+| Needs | Apple silicon, and the macOS of the Mac that built the release (15 on GitHub) | macOS |
 
 ## Install the app
 
