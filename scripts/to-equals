@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Rewrite the old `sheet Name` form as `=sheet Name` ... `=end sheet`.
+
+    scripts/to-equals FILE...            print what would change
+    scripts/to-equals --out DIR FILE...  write converted copies into DIR
+
+Takes `.omx` files, and Markdown files with `omx` blocks. It never writes over
+a file: the copies go to DIR, which must not already hold one of that name.
+A file already in the new form comes out as it went in.
+"""
+
+import argparse
+import difflib
+import pathlib
+import re
+import sys
+
+NAME = r"[^\W\d]\w*"
+HEAD = re.compile(rf"(\s*)(sheet|view|plot)([ \t]+{NAME}\s*(?:\[[^\]]*\]\s*|:=.*)?)$")
+# What starts something else of the file's own, and so ends a sheet.
+ITEM = re.compile(r"\s*(?:=(?:sheet|view|plot|end|note)\b|(?:const|consts|fn|zone|files)[ \t])")
+FENCE = re.compile(r"(\s*)(`{3,}|~{3,})\s*(\S*)")
+
+
+def unclosed(text):
+    """How many brackets of `text` are open, outside strings and comments."""
+    text = re.sub(r"'[^']*'", "", text)
+    text = re.sub(r"//.*", "", text)
+    return sum(text.count(c) for c in "([") - sum(text.count(c) for c in ")]")
+
+
+def convert(lines):
+    """The lines of one `.omx` text, without line ends, in the new form."""
+    out, i = [], 0
+    while i < len(lines):
+        head = HEAD.fullmatch(lines[i])
+        if not head:
+            out.append(lines[i])
+            i += 1
+            continue
+        indent, kind, rest = head.groups()
+        if out and out[-1].strip() and not out[-1].lstrip().startswith("//"):
+            out.append("")
+        out.append(f"{indent}={kind}{rest}")
+        i += 1
+        # An expression goes on over indented lines and open brackets.
+        if ":=" in rest:
+            so_far = rest
+            while i < len(lines) and (
+                unclosed(so_far) > 0 or (lines[i][:1] in (" ", "\t") and lines[i].strip())
+            ):
+                so_far += "\n" + lines[i]
+                out.append(lines[i])
+                i += 1
+        start = i
+        while i < len(lines) and not HEAD.fullmatch(lines[i]) and not ITEM.match(lines[i]):
+            if kind == "plot" and not lines[i].strip():
+                break
+            i += 1
+        # Blank lines, and comments set apart from the sheet, are not its own.
+        end = i
+        while end > start and lines[end - 1].lstrip().startswith("//"):
+            end -= 1
+        if end > start and lines[end - 1].strip() or i == len(lines):
+            end = i
+        while end > start and not lines[end - 1].strip():
+            end -= 1
+        body = lines[start:end]
+        if ":=" in rest and all(not l.strip() or l.lstrip().startswith("//") for l in body):
+            i = start  # a line alone, with no end
+            continue
+        out += body + ["", f"{indent}=end {kind}"]
+        i = end
+        if i < len(lines) and lines[i].strip():
+            out.append("")
+    return out
+
+
+def convert_markdown(lines):
+    out, i = [], 0
+    while i < len(lines):
+        fence = FENCE.match(lines[i])
+        out.append(lines[i])
+        i += 1
+        if not fence:
+            continue
+        mark, start = fence[2], i
+        while i < len(lines) and not (
+            lines[i].strip().startswith(mark) and not lines[i].strip().strip(mark[0])
+        ):
+            i += 1
+        block = lines[start:i]
+        out += convert(block) if fence[3] == "omx" else block
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=pathlib.Path, metavar="DIR")
+    parser.add_argument("files", nargs="+", type=pathlib.Path, metavar="FILE")
+    args = parser.parse_args()
+    for path in args.files:
+        with path.open(encoding="utf-8", newline="") as f:
+            text = f.read()
+        eol = "\r\n" if "\r\n" in text else "\n"
+        lines = text.split(eol)
+        ends = lines[-1] == ""
+        lines = lines[:-1] if ends else lines
+        new = (convert if path.suffix == ".omx" else convert_markdown)(lines)
+        if args.out:
+            args.out.mkdir(parents=True, exist_ok=True)
+            copy = args.out / path.name
+            try:
+                with copy.open("x", encoding="utf-8", newline="") as f:
+                    f.write(eol.join(new) + (eol if ends else ""))
+            except FileExistsError:
+                sys.exit(f"{copy} is already there, so nothing was written to it")
+            print(copy)
+        else:
+            sys.stdout.writelines(
+                line + "\n"
+                for line in difflib.unified_diff(lines, new, str(path), str(path), lineterm="")
+            )
+
+
+if __name__ == "__main__":
+    main()
