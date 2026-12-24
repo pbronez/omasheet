@@ -12,6 +12,7 @@ class SheetView extends FileView {
   private saved = "";
   private saving = Promise.resolve();
   private conflict?: HTMLElement;
+  private typing = false;
 
   constructor(leaf: WorkspaceLeaf, private plugin: Plugin) { super(leaf); }
   getViewType() { return TYPE; }
@@ -28,7 +29,7 @@ class SheetView extends FileView {
     this.saved = await this.app.vault.read(file);
     this.engine = new WasmEngine();
     await this.engine.open(this.saved);
-    this.book = mount(this.contentEl.createDiv({ cls: "omasheet-book" }), this.engine.call, { touch: Platform.isMobile, changed: () => this.save(file) });
+    this.book = mount(this.contentEl.createDiv({ cls: "omasheet-book" }), this.engine.call, { touch: Platform.isMobile, changed: () => this.save(file), typing: now => { this.typing = now; } });
   }
 
   async onUnloadFile() {
@@ -61,7 +62,7 @@ class SheetView extends FileView {
     await this.saving;
     const now = await this.app.vault.read(file);
     if (now === this.saved || this.conflict) return;
-    if (await this.book.backend.text() !== this.saved) return this.ask(file);
+    if (this.typing || await this.book.backend.text() !== this.saved) return this.ask(file);
     await this.reload(now);
   }
 
