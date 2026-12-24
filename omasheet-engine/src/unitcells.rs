@@ -6,7 +6,6 @@
 //! is rewritten only where that can be done exactly. One written in the
 //! column's own unit is left as it was typed.
 
-use crate::dtype::quantity_of_text;
 use omasheet_omx::S;
 use omasheet_omx::ast::Lit;
 use omasheet_omx::colfmt::{Format, pretty_unit, sub_unit_text};
@@ -229,4 +228,37 @@ pub(crate) fn rewrites(
         });
     }
     out
+}
+
+/// A quantity written as text, `5kg`, or with an uncertainty,
+/// `10.5 ± 0.3kg`, as the three parts of a `Lit::Quantity`.
+pub fn quantity_of_text(text: &str) -> Option<(f64, f64, siquant::Unit)> {
+    use omasheet_omx::convert::parse_literal_with;
+    let text = text.trim();
+    if let Some((value, rest)) = text.split_once('±') {
+        let (value, number, unit) = split_uncertain(value, rest);
+        let unit = siquant::Unit::parse(unit, siquant::Scope::Any).ok()?;
+        return Some((value.parse().ok()?, number.parse().ok()?, unit));
+    }
+    match parse_literal_with(text, true)? {
+        Lit::Quantity(v, s, u) => Some((v, s, u)),
+        _ => None,
+    }
+}
+
+/// `10.5 ± 0.3kg` as `10.5`, `0.3` and `kg`: the unit follows the longest
+/// number there is at the head of what follows the `±`.
+pub fn split_uncertain<'a>(value: &'a str, rest: &'a str) -> (&'a str, &'a str, &'a str) {
+    let (value, rest) = (value.trim(), rest.trim());
+    let number = (1..=rest.len())
+        .rev()
+        .filter(|n| rest.is_char_boundary(*n))
+        .find(|n| {
+            let head = &rest[..*n];
+            head.chars()
+                .all(|c| c.is_ascii_digit() || ".eE+-".contains(c))
+                && head.parse::<f64>().is_ok()
+        })
+        .unwrap_or(0);
+    (value, &rest[..number], &rest[number..])
 }

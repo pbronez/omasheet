@@ -6,17 +6,25 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["columnar"]
+# Polars, and with it `table` sheets over Parquet, CSV, XLSX and JSON files,
+# the lowering of whole columns, and the editable `Document`. Without it every
+# sheet is calculated row by row, which is all a target Polars does not
+# compile for (wasm32-unknown-unknown) can do.
+columnar = ["dep:polars", "dep:calamine", "dep:serde", "dep:wkb", "dep:geo-traits"]
+
 [dependencies]
 omasheet-omx.workspace = true
 omasheet-plot.workspace = true
 jiff.workspace = true
-calamine.workspace = true
-polars.workspace = true
+calamine = { workspace = true, optional = true }
+polars = { workspace = true, optional = true }
 regex.workspace = true
 siquant.workspace = true
-serde.workspace = true
-wkb.workspace = true
-geo-traits.workspace = true
+serde = { workspace = true, optional = true }
+wkb = { workspace = true, optional = true }
+geo-traits = { workspace = true, optional = true }
 serde_json.workspace = true
 
 [target.'cfg(unix)'.dependencies]

@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["columnar"]
+columnar = ["omasheet-engine/columnar"]
+
 [dependencies]
-omasheet-engine.workspace = true
+omasheet-engine = { path = "../omasheet-engine", default-features = false }
 pulldown-cmark.workspace = true
