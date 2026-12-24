@@ -1253,8 +1253,8 @@ fn parquet_round_trips_the_examples() {
 /// is written and not left out.
 #[test]
 fn parquet_keeps_a_long_decimal_among_decimals() {
-    let file = "sheet T\n\n| N | V |\n| - | - |\n\
-        | 1 | 0.197294250281848929 |\n| 2 | -0.0035203528499108128 |\n";
+    let file = "=sheet T\n\n| N | V |\n| - | - |\n\
+        | 1 | 0.197294250281848929 |\n| 2 | -0.0035203528499108128 |\n\n=end sheet\n";
     let out = parquet_of(file, None);
     assert!(out.notices.is_empty(), "{:?}", out.notices);
     let back = parquet::import("T", &out.files[0].bytes).unwrap();

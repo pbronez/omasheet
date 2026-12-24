@@ -1058,7 +1058,7 @@ fn a_star_shortens_money_by_the_scale_that_suits_it() {
 
 #[test]
 fn a_column_of_short_money_keeps_its_whole_amounts() {
-    let text = "sheet S\n\nP : Currency[*$USD]\n\n| P |\n| --- |\n| $706400.25 |\n| $950.25 |\n";
+    let text = "=sheet S\n\nP : Currency[*$USD]\n\n| P |\n| --- |\n| $706400.25 |\n| $950.25 |\n\n=end sheet\n";
     let out = view("t.omx", text);
     assert!(out.ok(), "{}", out.errors.join("\n"));
     assert!(out.output.contains("$706.4k"), "{}", out.output);
@@ -1086,8 +1086,8 @@ fn money_with_no_format_is_grouped_and_its_code_set_apart() {
     assert_eq!(shown("($706000).String()"), "706000USD");
     // A sheet shows it so too, and by the usual format, and with the code
     // in the head; a format that says more has its own way.
-    let text = "sheet S[general]\n\nA : Currency[USD]\nB : Currency[$USD]\nC : Currency[USD; .2f]\n\n\
-        | A | B | C | D |\n| - | - | - | - |\n| $1234.5 | $1234.5 | $1234.5 | $1234.5 |\n";
+    let text = "=sheet S[general]\n\nA : Currency[USD]\nB : Currency[$USD]\nC : Currency[USD; .2f]\n\n\
+        | A | B | C | D |\n| - | - | - | - |\n| $1234.5 | $1234.5 | $1234.5 | $1234.5 |\n\n=end sheet\n";
     let out = view("t.omx", text);
     assert!(out.ok(), "{}", out.errors.join("\n"));
     let row = out.output.lines().last().unwrap().to_string();
@@ -1109,25 +1109,25 @@ fn a_slip_in_the_unit_of_a_cell_is_named() {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let said = help("sheet S\n\nLoad : Power[kW]\n\n| Load |\n| --- |\n| 5kw |\n");
+    let said = help("=sheet S\n\nLoad : Power[kW]\n\n| Load |\n| --- |\n| 5kw |\n\n=end sheet\n");
     assert!(said.contains("did you mean `kW`"), "{said}");
-    let said = help("sheet S\n\nCost : Currency[USD]\n\n| Cost |\n| --- |\n| 6usd |\n");
+    let said = help("=sheet S\n\nCost : Currency[USD]\n\n| Cost |\n| --- |\n| 6usd |\n\n=end sheet\n");
     assert!(said.contains("did you mean `USD`"), "{said}");
     // With no type, `6kwh` is text, and the formula that reads it says why
     // it cannot.
     let said =
-        help("sheet S\n\n| Used | Twice |\n| --- | --- |\n| 6kwh | * |\n\nTwice := Used * 2\n");
+        help("=sheet S\n\n| Used | Twice |\n| --- | --- |\n| 6kwh | * |\n\nTwice := Used * 2\n\n=end sheet\n");
     assert!(said.contains("did you mean `kWh`"), "{said}");
     // Beside cells that are right, it is found when the values are.
     let out = view(
         "test.omx",
-        "sheet S\n\n| Used | Twice |\n| --- | --- |\n| 5kWh | * |\n| 6kwh | * |\n\nTwice := Used * 2\n",
+        "=sheet S\n\n| Used | Twice |\n| --- | --- |\n| 5kWh | * |\n| 6kwh | * |\n\nTwice := Used * 2\n\n=end sheet\n",
     );
     let e = out.errors.join("\n");
     assert!(e.contains("did you mean `kWh`"), "{e}");
     // Text that is no slip is left alone.
     let said = help(
-        "sheet S\n\n| Used | Twice |\n| --- | --- |\n| 6 of them | * |\n\nTwice := Used * 2\n",
+        "=sheet S\n\n| Used | Twice |\n| --- | --- |\n| 6 of them | * |\n\nTwice := Used * 2\n\n=end sheet\n",
     );
     assert!(!said.contains("did you mean"), "{said}");
 }
