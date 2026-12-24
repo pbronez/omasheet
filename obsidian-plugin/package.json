@@ -1,0 +1,16 @@
+{
+  "name": "omasheet-obsidian",
+  "version": "0.0.4",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "engine": "node build-engine.mjs",
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "obsidian": "^1.16.0"
+  }
+}

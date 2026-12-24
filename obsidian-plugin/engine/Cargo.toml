@@ -1,0 +1,25 @@
+# The Omasheet engine as a WebAssembly module, for the Obsidian plugin. It is
+# outside the workspace: it builds for another target, without Polars.
+[package]
+name = "omasheet-obsidian-engine"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+omasheet-md = { path = "../../omasheet-md", default-features = false }
+omasheet-engine = { path = "../../omasheet-engine", default-features = false }
+# The clock and the time zones, which a browser has no files for.
+jiff = { version = "1", features = ["js", "tzdb-bundle-always"] }
+
+[workspace]
+
+[profile.release]
+strip = true
+lto = "fat"
+codegen-units = 1
+panic = "abort"
