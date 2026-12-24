@@ -438,7 +438,9 @@ final class FormulaTextField: UITextField {
     enum Keys { case numbers, letters }
     var keys = Keys.letters {
         didSet {
-            keyboardType = keys == .numbers ? .decimalPad : .asciiCapable
+            // An iPad shows the number pad in a bubble that covers the cells to pick.
+            let numbers = traitCollection.userInterfaceIdiom == .pad ? UIKeyboardType.numbersAndPunctuation : .decimalPad
+            keyboardType = keys == .numbers ? numbers : .asciiCapable
             toggle.title = keys == .numbers ? "ABC" : "123"
             if isFirstResponder { reloadInputViews() }
         }
