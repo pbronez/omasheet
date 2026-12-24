@@ -1,0 +1,107 @@
+# Publishes a draft Mac release once the tests on its commit have passed, then
+# points the Homebrew cask at it. The draft comes from the "Mac release"
+# workflow, or from macos/release on someone's own Mac.
+name: Mac publish
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the draft release, such as mac-0.1.15.742
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-publish
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write # publishes the release
+      actions: read # looks up the tests
+    steps:
+      - name: Look at the release
+        id: release
+        run: |
+          [[ $TAG =~ ^mac-[0-9]+(\.[0-9]+)+$ ]] || { echo "::error::$TAG is not the tag of a Mac release"; exit 1; }
+          read -r draft commit < <(gh release view "$TAG" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"')
+          [[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$TAG does not say which commit it is from"; exit 1; }
+          case $(gh api "repos/$GH_REPO/compare/$commit...main" --jq .status) in
+            ahead | identical) ;;
+            *) echo "::error::$commit is not on main"; exit 1 ;;
+          esac
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the tests to pass
+        if: steps.release.outputs.draft == 'true'
+        env:
+          COMMIT: ${{ steps.release.outputs.commit }}
+        run: |
+          while :; do
+            run=$(gh run list --workflow ci.yml --event push --branch main --commit "$COMMIT" --limit 1 \
+              --json status,conclusion,url --jq '.[0] // empty | "\(.status) \(.conclusion) \(.url)"')
+            case $run in
+              "completed success "*) echo "$run"; break ;;
+              "completed "*) echo "::error::The tests did not pass, so this is not released: $run"; exit 1 ;;
+              "") echo "::error::The tests never ran on $COMMIT, so it is not released"; exit 1 ;;
+            esac
+            echo "Waiting: $run"
+            sleep 30
+          done
+
+      # A release published with this token starts no workflow, so package.yml
+      # and release-card.yml leave it alone. As a prerelease it is never
+      # "latest", which is what install.sh fetches.
+      - name: Publish
+        if: steps.release.outputs.draft == 'true'
+        run: gh release edit "$TAG" --draft=false --prerelease
+
+  # Homebrew installs the release once this is on main. See docs/homebrew.md.
+  cask:
+    needs: publish
+    # The cask is this fork's own.
+    if: github.repository == 'pbronez/omasheet'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # pushes the cask to main
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      # A push made with this token starts no workflow, so this cannot loop.
+      - name: Update the cask and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch --quiet origin main
+            git reset --quiet --hard origin/main
+            scripts/cask-pin "$TAG"
+            if git diff --quiet -- Casks; then
+              exit 0
+            fi
+            git commit --quiet -m "Point the Homebrew cask at ${TAG#mac-}" Casks/omasheet-app.rb
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "main moved meanwhile (attempt $attempt): starting again from its tip"
+          done
+          exit 1

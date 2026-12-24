@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Put a signed and notarized Mac app in a draft release, which nobody else sees
+# until the "Mac publish" workflow has made sure its tests passed. macos/release
+# and the "Mac release" workflow both use this.
+#
+#   scripts/mac-draft TAG COMMIT ZIP
+
+set -euo pipefail
+
+TAG=$1 COMMIT=$2 ZIP=$3
+
+DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null) || DRAFT=
+case $DRAFT in
+  # Never replace a file that is out: the cask has its checksum.
+  false) echo "$TAG is already out" ;;
+  true) gh release upload "$TAG" "$ZIP" --clobber ;;
+  *)
+    gh release create "$TAG" "$ZIP" --draft --prerelease --target "$COMMIT" \
+      --title "Mac build ${TAG#mac-}" \
+      --notes "Signed and notarized, for Macs with Apple silicon. Built from $COMMIT."
+    ;;
+esac
