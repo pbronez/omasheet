@@ -1090,7 +1090,7 @@ fn money_with_no_format_is_grouped_and_its_code_set_apart() {
         | A | B | C | D |\n| - | - | - | - |\n| $1234.5 | $1234.5 | $1234.5 | $1234.5 |\n\n=end sheet\n";
     let out = view("t.omx", text);
     assert!(out.ok(), "{}", out.errors.join("\n"));
-    let row = out.output.lines().last().unwrap().to_string();
+    let row = out.output.lines().rfind(|l| l.contains('|')).unwrap();
     let cells: Vec<&str> = row.split('|').map(str::trim).collect();
     assert_eq!(
         cells,
