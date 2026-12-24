@@ -21,9 +21,9 @@ brew install --cask pbronez/omasheet/omasheet-app
 That puts Omasheet in Applications and the `omasheet` command on your PATH. The
 first line needs the address because this repository is its own Homebrew tap.
 
-Homebrew loads a cask from someone's own tap only once you trust it. Installing
-it by its full name, as above, trusts this one cask, including later versions of
-it. If Homebrew still refuses to load it, run
+Homebrew loads a cask from someone's own tap only once you trust it, so the first
+time it asks **Do you want to proceed with the trust change?** Answer `y` to trust
+this one cask, including later versions of it. If Homebrew still refuses to load it, run
 `brew trust --cask pbronez/omasheet/omasheet-app` first.
 
 If you used `install.sh` before, remove what it installed first:
@@ -71,8 +71,9 @@ brew untrust --formula pbronez/omasheet/omasheet
 ```
 
 The app has a different signature and bundle ID, so macOS may ask again for
-permissions you gave the old one. `brew autoremove` lists and removes what only
-the formula needed, such as Qt; `brew autoremove --dry-run` only lists it.
+permissions you gave the old one. Uninstalling the formula can also remove
+what only it needed, such as Qt. If you build Omasheet from a checkout too, run
+`brew install qt` to get that back.
 
 ## Build from source instead
 
