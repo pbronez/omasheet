@@ -503,6 +503,12 @@ fn const_format_of(value: &Value, text: &str) -> Option<Format> {
         return None;
     }
     let ty = match value {
+        // Money has a way of its own to be shown, unless the file says one.
+        Value::Quantity(q)
+            if text == DEFAULT_CONST_FORMAT && crate::quantity::currency_code(q).is_some() =>
+        {
+            return None;
+        }
         Value::Quantity(_) => S::Quantity(omasheet_omx::types::QId::ANY),
         Value::Scientific(..) => S::Scientific,
         Value::Float(_) | Value::Decimal(_) | Value::Fraction(_) => S::Float,
@@ -639,6 +645,9 @@ fn cell_snap(
             f.number
                 .is_none_or(|n| n.places.is_none() && n.sub.is_none())
                 && crate::quantity::finer_than_spent(q)
+                // Money shortened by `*` is short from a thousand up.
+                || f.number.is_some_and(|n| n.prefixed)
+                    && crate::quantity::is_brief(&display)
         }
         _ => false,
     };

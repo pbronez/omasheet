@@ -458,7 +458,8 @@ pub fn sub_unit_text(unit: &str, sub: char) -> String {
 /// Whether `symbol` is a currency and nothing more, `USD`: not a price for
 /// each of something, `USD.kWh^-1`.
 fn is_money(symbol: &str) -> bool {
-    siquant::Registry::builtin().rate(symbol).is_some()
+    // A rate is looked up in any case, and a `cup` is not a `CUP`.
+    symbol.chars().all(|c| !c.is_lowercase()) && siquant::Registry::builtin().rate(symbol).is_some()
 }
 
 /// Whether `symbol` is a metric unit as the registry has it, with no prefix
@@ -1435,6 +1436,7 @@ mod tests {
         let refused = |text: &str, id| QuantityFormat::parse(text, id).unwrap_err().message;
         assert!(refused("*$USD; .1f; million", money).contains("picks the scale"));
         assert!(refused("*$cUSD", money).contains("not both"));
+        assert!(refused("*cup", QId::ANY).contains("metric unit"));
         assert!(refused("*USD.kWh^-1", QId::ANY).contains("metric unit"));
     }
 }

@@ -34,12 +34,12 @@ A sum converts its right side to the unit of the left, and `.to` converts a valu
 
 ```text
 > $100 + €50
-154.58USD
+154.58 USD
 > ($100).to('€')
-91.61EUR
+91.61 EUR
 ```
 
-The figures depend on the rates in use. A converted amount is [shown](number-display.md#with-no-format) to the currency's places. Money mixes with other units too, and `1GiB / $5` is `2e-1GiB.USD^-1`.
+The figures depend on the rates in use. An amount is [shown](number-display.md#with-no-format) to the currency's places, `1,234.50 USD`. Money mixes with other units too, and `1GiB / $5` is `2e-1GiB.USD^-1`.
 
 Strings in OMX are in single quotes, so the target is `'€'` or `'EUR'`.
 

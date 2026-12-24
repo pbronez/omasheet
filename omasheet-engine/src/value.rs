@@ -2382,7 +2382,7 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
             format!("{} ± {}", format_float(*v, true), format_float(*s, true))
         }
         Value::Scientific(v, s) => scientific_literal(*v, *s),
-        Value::Quantity(q) if !exact => crate::quantity::literal(q, true),
+        Value::Quantity(q) if !exact => crate::quantity::literal(q, true, style),
         Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, true),
         Value::Complex(re, im) if exact => format_complex(*re, *im, true, None),
         Value::Complex(re, im) => complex_literal(*re, *im),

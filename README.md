@@ -56,7 +56,7 @@ Write `5kg + 300g` and get `5.3kg`. Add a mass to a length and you get an error 
 > sin(45°30′30″)
 7.133523847299412e-1
 > €100.to('$')
-109.16USD
+109.16 USD
 > 5kg + 3m
 error: cannot add kg and m: they measure Mass and Length
 ```

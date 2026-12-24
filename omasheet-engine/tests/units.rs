@@ -1047,7 +1047,7 @@ fn a_star_shortens_money_by_the_scale_that_suits_it() {
     }
     // Without its sign, and with it after.
     assert_eq!(shown("($706000).fmt('*USD')"), "706k USD");
-    assert_eq!(shown("($950.25).fmt('*USD')"), "950.25USD");
+    assert_eq!(shown("($950.25).fmt('*USD')"), "950.25 USD");
     assert_eq!(shown("(706000JPY).fmt('*$>JPY')"), "706k¥");
     assert_eq!(shown("(706000CHF).fmt('*$CHF')"), "706k CHF");
     // The places a format gives are kept to, and rounding still steps up.
@@ -1070,4 +1070,30 @@ fn a_column_of_short_money_keeps_its_whole_amounts() {
         "S.P.sum() == $707350.50",
     );
     assert_eq!(total.output.trim_end(), "true");
+}
+
+#[test]
+fn money_with_no_format_is_grouped_and_its_code_set_apart() {
+    assert_eq!(shown("$706000"), "706,000.00 USD");
+    assert_eq!(shown("-$1234.5"), "-1,234.50 USD");
+    assert_eq!(shown("$5"), "5.00 USD");
+    assert_eq!(shown("0.5BTC"), "0.5000000 BTC");
+    assert_eq!(shown("1234567JPY"), "1,234,567.00 JPY");
+    // A cup is a volume, not a Cuban peso.
+    assert_eq!(shown("2cup"), "2e0cup");
+    // In full, and as text, it is what a file writes.
+    assert_eq!(full("$706000"), "706000USD");
+    assert_eq!(shown("($706000).String()"), "706000USD");
+    // A sheet shows it so too, and by the usual format, and with the code
+    // in the head; a format that says more has its own way.
+    let text = "sheet S[general]\n\nA : Currency[USD]\nB : Currency[$USD]\nC : Currency[USD; .2f]\n\n\
+        | A | B | C | D |\n| - | - | - | - |\n| $1234.5 | $1234.5 | $1234.5 | $1234.5 |\n";
+    let out = view("t.omx", text);
+    assert!(out.ok(), "{}", out.errors.join("\n"));
+    let row = out.output.lines().last().unwrap().to_string();
+    let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+    assert_eq!(
+        cells,
+        ["1,234.50 USD", "$1234.50", "1234.50", "1,234.50 USD"]
+    );
 }

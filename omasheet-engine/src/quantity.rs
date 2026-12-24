@@ -872,7 +872,7 @@ fn show_unscaled(q: &Quantity, f: &omasheet_omx::colfmt::QuantityFormat, style: 
     // type-spike: with no number format the number is shown in full.
     if f.number.is_none() && f.scale.is_none() {
         let head = fits && f.lifts(false);
-        return literal(&converted, !head);
+        return literal(&converted, !head, style);
     }
     let mut number = f.number.unwrap_or_default();
     let converted = match &f.unit {
@@ -885,6 +885,10 @@ fn show_unscaled(q: &Quantity, f: &omasheet_omx::colfmt::QuantityFormat, style: 
     if let Some(code) = currency_code(&converted) {
         if number.prefixed {
             return brief_money(&converted, &code, number, style);
+        }
+        // `general` has no more to say of money than no format does.
+        if number == SciFormat::default() && f.scale.is_none() && converted.sigma() == 0.0 {
+            return literal(&converted, true, style);
         }
         // Money is shown to the places it is spent in, unless the format says.
         if number.places.is_none()
@@ -1017,7 +1021,9 @@ pub fn in_degrees(v: &Value) -> Option<Dec> {
 /// kilogram, and not a quantity of anything else.
 pub(crate) fn currency_code(q: &Quantity) -> Option<String> {
     let code = q.unit().to_string();
-    if code.contains(['.', '^']) {
+    // A rate is looked up in any case, so a `cup` would be a Cuban peso, `CUP`,
+    // if its dimension did not say otherwise.
+    if code.contains(['.', '^']) || q.unit().dims() != siquant::Dim::of(siquant::Base::Currency) {
         return None;
     }
     Registry::builtin().rate(&code).map(|_| code)
@@ -1043,6 +1049,16 @@ pub fn money_places(code: &str) -> u32 {
 
 /// The steps money is shortened by, the smallest first.
 const BRIEF: [(f64, &str); 4] = [(1e3, "k"), (1e6, "M"), (1e9, "B"), (1e12, "T")];
+
+/// Whether `shown`, an amount by `*`, is in one of the scales: `$706k`, not
+/// `$950.25`.
+pub(crate) fn is_brief(shown: &str) -> bool {
+    BRIEF.iter().any(|(_, word)| {
+        shown
+            .split_once(word)
+            .is_some_and(|(number, _)| number.ends_with(|c: char| c.is_ascii_digit()))
+    })
+}
 
 /// An amount of money by the scale that suits it, for `*`: `$950.25`, `$706k`,
 /// `$1.3M`. Below a thousand it is shown to the places it is spent in, and from
@@ -1089,6 +1105,8 @@ fn brief_money(q: &Quantity, code: &str, f: SciFormat, style: &Style) -> String 
         if plain && !word.is_empty() && shown.fract() == 0.0 {
             number.places = Some(0);
         }
+        // A code is set apart, `706k USD`, and a sign is not.
+        number.gap |= !number.sign || Registry::builtin().currency_sign(code).is_none();
         let Ok(small) = Quantity::new(x, q.sigma() / by, q.unit().clone()) else {
             break;
         };
@@ -1103,7 +1121,7 @@ fn brief_money(q: &Quantity, code: &str, f: SciFormat, style: &Style) -> String 
             with_word(&text, word)
         };
     }
-    literal(q, true)
+    literal(q, true, style)
 }
 
 /// An amount of money by its sign, `€4.55` and `-$5.00`, or by its code
@@ -1149,22 +1167,46 @@ pub fn format(q: &Qty, f: &SciFormat, style: &Style, exact: bool) -> String {
     if exact && let Some(d) = q.amount() {
         return format!("{}{}", d.to_plain_string(), q.unit());
     }
+    if !exact && *f == SciFormat::default() && q.sigma() == 0.0 && currency_code(q).is_some() {
+        return literal(q, true, style);
+    }
     render(q, f, style, exact, true)
+}
+
+/// `amount` to the places `code` is spent in, its digits grouped by the
+/// locale's separator, or by `,` where none is known: `1,234.50`.
+fn spent(amount: f64, code: &str, style: &Style) -> String {
+    let f = SciFormat {
+        conv: omasheet_omx::colfmt::SciConv::Fixed,
+        places: Some(money_places(code)),
+        group: true,
+        ..SciFormat::default()
+    };
+    // As the locale's own reading has it: a narrow space beside a `,` point.
+    let sep = if style.point == ',' { '\u{202F}' } else { ',' };
+    let mut style = *style;
+    style.group = style.group.or(Some(sep));
+    crate::value::format_scientific(amount, 0.0, &f, &style).replacen("(0)", "", 1)
 }
 
 /// type-spike: a quantity as it is shown with no format, a `Float` with its
 /// unit, `5e0kg`, or `1.050(30)e1kg` with an uncertainty; with or without the
-/// unit. An amount of money is shown to the places it is spent in, `4.50EUR`.
-pub(crate) fn literal(q: &Quantity, with_unit: bool) -> String {
-    let number = match currency_code(q).filter(|_| q.sigma() == 0.0) {
-        Some(code) => {
-            let places = money_places(&code) as usize;
-            format!("{:.places$}", q.value())
-        }
-        // Degrees are held exact, so they are shown as the decimal they are.
-        None if is_degrees(q) && q.sigma() == 0.0 && Dec::from_f64(q.value()).is_some() => {
-            Dec::from_f64(q.value()).map_or_else(String::new, |d| d.trimmed().to_plain_string())
-        }
+/// unit. An amount of money is shown to the places it is spent in, its digits
+/// grouped and its code set apart, `4,500.00 EUR`.
+pub(crate) fn literal(q: &Quantity, with_unit: bool, style: &Style) -> String {
+    if q.sigma() == 0.0
+        && let Some(code) = currency_code(q)
+    {
+        let number = spent(q.value(), &code, style);
+        return if with_unit {
+            format!("{number} {code}")
+        } else {
+            number
+        };
+    }
+    // Degrees are held exact, so they are shown as the decimal they are.
+    let number = match Dec::from_f64(q.value()).filter(|_| is_degrees(q) && q.sigma() == 0.0) {
+        Some(d) => d.trimmed().to_plain_string(),
         None => crate::value::scientific_literal(q.value(), q.sigma()),
     };
     if q.unit().is_dimensionless() || !with_unit {

@@ -548,7 +548,7 @@ accepts them in your locale's form.
 - `consts [; .10g]` before the first sheet is the number format the
   constants' values are shown by, as `Set format…` on the Constants tab sets
   it. Each constant that can take the format uses it. Without the line the
-  format is `; _.10g`, ten significant digits and a space before the unit;
+  format is `; _.10g`, ten significant digits and a space before the unit, and money is `1,234.50 USD`;
   `consts []` shows them with no format.
 - `Logged : Datetime("Europe/London")` declares the zone of one column. Its
   cells are the wall clock of that zone, so what is typed in is taken there,
