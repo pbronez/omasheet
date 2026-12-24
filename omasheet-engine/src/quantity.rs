@@ -297,12 +297,7 @@ pub fn arith(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
 
 fn arith_of(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
     let (Some(x), Some(y)) = (lift(a), lift(b)) else {
-        return Err(format!(
-            "cannot apply `{}` to {} and {}",
-            op.symbol(),
-            a.kind(),
-            b.kind()
-        ));
+        return Err(crate::value::cannot_apply(op, a, b));
     };
     let verb = match op {
         BinOp::Add => "add",
@@ -472,7 +467,7 @@ pub fn compare(a: &Value, b: &Value, tolerant: bool) -> Option<Result<Option<Ord
         // A duration is a quantity of time beside one.
         let (a, b) = (timed(a), timed(b));
         let (Value::Quantity(x), Value::Quantity(y)) = (&a, &b) else {
-            return Err(format!("cannot compare {} and {}", a.kind(), b.kind()));
+            return Err(crate::value::cannot_compare(&a, &b));
         };
         if let (Some(dx), Some(dy)) = (x.amount(), y.amount())
             && x.unit() == y.unit()
@@ -501,7 +496,7 @@ pub fn approx(a: &Value, b: &Value) -> Option<Result<Option<bool>, String>> {
     }
     let (a, b) = (&timed(a), &timed(b));
     let (Value::Quantity(x), Value::Quantity(y)) = (a, b) else {
-        return Some(Err(format!("cannot compare {} and {}", a.kind(), b.kind())));
+        return Some(Err(crate::value::cannot_compare(a, b)));
     };
     Some(aligned(x, y).map(|((vx, _), (vy, _))| {
         if vx.is_nan() || vy.is_nan() {

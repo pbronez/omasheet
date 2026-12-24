@@ -368,6 +368,286 @@ pub fn power(base: u8, exp: i16) -> f64 {
     }
 }
 
+/// The help for a cell that is text only because of a slip in its unit,
+/// `6kwh`: `` `kwh` is not a unit: did you mean `kWh`? ``. `None` for a cell
+/// that is not a number and a word close to a unit.
+pub fn mistyped(cell: &str) -> Option<String> {
+    let number = cell.strip_prefix(['-', '+']).unwrap_or(cell);
+    if !number.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let unit = crate::lexer::after_number(number).trim_start();
+    if unit.contains(char::is_whitespace) {
+        return None;
+    }
+    let help = did_you_mean(unit, false)?;
+    Some(format!(
+        "`{unit}` in the cell `{cell}` is not a unit: {help}"
+    ))
+}
+
+/// The help for `text`, which was meant for a unit and is not one: the units
+/// it is close to, `did you mean `kWh`?`, or `None` where nothing is. Straight
+/// after a number a scale may be meant too, `5M.` or `5million`.
+pub fn did_you_mean(text: &str, after_number: bool) -> Option<String> {
+    let near = close_to(text, after_number);
+    let (last, rest) = near.split_last()?;
+    let rest: Vec<String> = rest.iter().map(|unit| format!("`{unit}`")).collect();
+    Some(match rest.is_empty() {
+        true => format!("did you mean `{last}`?"),
+        false => format!("did you mean {} or `{last}`?", rest.join(", ")),
+    })
+}
+
+/// What `text` may be a slip for, the likeliest first and three at most: `kwh`
+/// is `kWh`, and `mhz` may be `mHz` or `MHz`. In a compound unit one term may
+/// be wrong, as in `kwh.h^-1`.
+fn close_to(text: &str, after_number: bool) -> Vec<String> {
+    let terms: Vec<&str> = text.split('.').collect();
+    if let ([word], true) = (terms.as_slice(), after_number) {
+        return near(word, true);
+    }
+    let symbol = |term: &str| term.split('^').next().unwrap_or(term).to_string();
+    let mut wrong = terms
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| Unit::parse(&symbol(t), Scope::Live).is_err());
+    let (Some((at, term)), None) = (wrong.next(), wrong.next()) else {
+        return Vec::new();
+    };
+    let typed = symbol(term);
+    let whole = |unit: &String| {
+        let mut out: Vec<String> = terms.iter().map(|t| t.to_string()).collect();
+        out[at] = format!("{unit}{}", &term[typed.len()..]);
+        out.join(".")
+    };
+    near(&typed, false)
+        .iter()
+        .map(whole)
+        .filter(|unit| Unit::parse(unit, Scope::Live).is_ok())
+        .collect()
+}
+
+/// What people write for a unit that is neither its symbol nor its name.
+const ALIASES: &[(&str, &str)] = &[
+    ("hr", "h"),
+    ("sec", "s"),
+    ("kilo", "kg"),
+    ("feet", "ft"),
+    ("inche", "in"),
+    ("kph", "km.h^-1"),
+    ("kmh", "km.h^-1"),
+    ("kmph", "km.h^-1"),
+    ("mps", "m.s^-1"),
+    ("sqft", "ft^2"),
+    ("sqm", "m^2"),
+    ("cc", "cm^3"),
+    ("degc", "°C"),
+    ("celsiu", "°C"),
+    ("degf", "°F"),
+    ("dollar", "USD"),
+    ("euro", "EUR"),
+];
+
+/// `Meters` and `metre` alike, for a comparison of names.
+fn plain(name: &str) -> String {
+    let name = name.to_lowercase().replace(['-', ' '], "");
+    let name = name.strip_suffix('s').unwrap_or(&name);
+    match name.strip_suffix("re") {
+        Some(stem) => format!("{stem}er"),
+        None => name.to_string(),
+    }
+}
+
+/// How many letters `a` and `b` are apart, two swapped letters being one, or
+/// `None` where that is more than `most`.
+fn slips(a: &[char], b: &[char], most: usize) -> Option<usize> {
+    if a.len().abs_diff(b.len()) > most {
+        return None;
+    }
+    // The rows of the table for `a` up to two letters back, and one back.
+    let (mut before, mut last) = (Vec::new(), (0..=b.len()).collect::<Vec<usize>>());
+    for i in 1..=a.len() {
+        let mut row = vec![i];
+        for j in 1..=b.len() {
+            let differ = usize::from(a[i - 1] != b[j - 1]);
+            let mut least = (last[j - 1] + differ).min(last[j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                least = least.min(before[j - 2] + 1);
+            }
+            row.push(least);
+        }
+        if row.iter().chain(&last).all(|n| *n > most) {
+            return None;
+        }
+        (before, last) = (last, row);
+    }
+    last.last().copied().filter(|n| *n <= most)
+}
+
+/// A unit that may be meant, with its prefix if it has one.
+struct Known {
+    symbol: String,
+    /// The symbol's letters, and the same in small ones.
+    exact: Vec<char>,
+    letters: Vec<char>,
+    /// What it is called, each as [`plain`] has it.
+    names: Vec<Vec<char>>,
+    /// How seldom it is met: a plain unit 0, `kilo` 1, `yocto` 4.
+    rare: usize,
+    /// Is it a scale word, `million`, and no unit?
+    scale: bool,
+}
+
+/// Every unit a number may be written with, by itself and with each prefix.
+fn known() -> &'static [Known] {
+    static ALL: std::sync::OnceLock<Vec<Known>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let registry = Registry::builtin();
+        let mut all = Vec::new();
+        let mut add = |symbol: String, names: &[String], rare: usize| {
+            let scale = siquant::scale_word(&symbol).is_some();
+            if scale || Unit::parse(&symbol, Scope::Live).is_ok() {
+                all.push(Known {
+                    exact: symbol.chars().collect(),
+                    letters: symbol.to_lowercase().chars().collect(),
+                    symbol,
+                    names: names.iter().map(|n| plain(n).chars().collect()).collect(),
+                    rare,
+                    scale,
+                });
+            }
+        };
+        for unit in registry.units().filter(|u| u.live) {
+            // A currency with a sign of its own is a usual one.
+            let rare = match (unit.currency, unit.alts.is_empty()) {
+                (false, _) => 0,
+                (true, false) => 2,
+                (true, true) => 5,
+            };
+            let mut names = vec![unit.name.to_string()];
+            // `US gallon` is called a gallon.
+            if !unit.name.contains(" per ")
+                && !unit.currency
+                && let Some((_, last)) = unit.name.rsplit_once(' ')
+            {
+                names.push(last.to_string());
+            }
+            add(unit.symbol.to_string(), &names, rare);
+            if unit.prefixable == siquant::Prefixable::None {
+                continue;
+            }
+            for prefix in registry.prefixes() {
+                let rare = match prefix.symbol {
+                    "k" | "M" | "G" | "m" | "c" => 1,
+                    "T" | "μ" | "n" | "Ki" | "Mi" | "Gi" => 3,
+                    _ => 4,
+                };
+                let names = [
+                    format!("{}{}", prefix.name, unit.name),
+                    format!("{}{}", prefix.symbol, unit.name),
+                ];
+                add(format!("{}{}", prefix.symbol, unit.symbol), &names, rare);
+            }
+        }
+        for scale in siquant::scales() {
+            add(scale.symbol.clone(), &[], 1);
+        }
+        all
+    })
+}
+
+/// The symbols near `typed`, the likeliest first and three at most. In order:
+/// the same letters in another case; the unit of that name, `hours`, or a
+/// usual short form of it, `lbs`; then what is a letter out, of a symbol or a
+/// name. With `scales`, the scale words are looked through as well.
+fn near(typed: &str, scales: bool) -> Vec<String> {
+    let mut near: Vec<String> = Vec::new();
+    if typed.is_empty() {
+        return near;
+    }
+    // A prefix by itself is a scale that wants its dot, or a unit's letter in
+    // the wrong case: `5M` is `5M.` or `5m`.
+    let prefix = Registry::builtin().prefixes().any(|p| p.symbol == typed);
+    if prefix && scales {
+        near.push(format!("{typed}."));
+    }
+    let lower = typed.to_lowercase();
+    let name = plain(typed);
+    if let Some((_, unit)) = ALIASES.iter().find(|(a, _)| *a == name || *a == lower) {
+        return vec![unit.to_string()];
+    }
+    let letters: Vec<char> = lower.chars().collect();
+    let name: Vec<char> = name.chars().collect();
+    let sorted = |of: &[char]| {
+        let mut of = of.to_vec();
+        of.sort_unstable();
+        of.dedup();
+        of
+    };
+    let same_letters = sorted(&letters);
+    let exact: Vec<char> = typed.chars().collect();
+    let reach = if name.len() >= 8 { 2 } else { 1 };
+
+    // How far off each is: which kind of slip, then how rare the unit is.
+    let rank = |unit: &Known| -> Option<(u8, usize)> {
+        let own = &unit.letters;
+        if *own == letters {
+            let changed = unit.symbol.chars().zip(typed.chars());
+            return Some((0, changed.filter(|(a, b)| a != b).count()));
+        }
+        if prefix {
+            return None;
+        }
+        // `gg` for `g`, and `gM` for `Mg`: right but for a letter held down or
+        // two swapped, so as likely as another case.
+        if unit.rare != 4
+            && unit.exact.len() <= exact.len()
+            && slips(&unit.exact, &exact, 1).is_some()
+            && sorted(&unit.exact) == sorted(&exact)
+        {
+            let swapped = unit.exact.len() == exact.len();
+            return Some((0, if swapped { 2 } else { 0 }));
+        }
+        let plural = own.len() > 1 && letters.strip_suffix(&['s']) == Some(own);
+        if plural || unit.names.contains(&name) {
+            return Some((1, unit.rare));
+        }
+        if own.len() >= 2 && slips(own, &letters, 1).is_some() {
+            // The same letters are a likelier slip than another altogether,
+            // which would find some seldom used currency for any three.
+            if sorted(own) == same_letters {
+                return Some((2, unit.rare));
+            }
+            if letters.len() >= 3 && unit.rare < 5 {
+                return Some((3, unit.rare));
+            }
+        }
+        if name.len() < 5 || unit.rare == 5 {
+            return None;
+        }
+        let off = unit.names.iter().filter_map(|n| slips(n, &name, reach));
+        Some((2 + off.min()? as u8, unit.rare))
+    };
+    let mut found: Vec<((u8, usize), &str)> = known()
+        .iter()
+        .filter(|unit| scales || !unit.scale)
+        .filter_map(|unit| Some((rank(unit)?, unit.symbol.as_str())))
+        .collect();
+    found.sort_by_key(|(rank, _)| *rank);
+    let Some(((best, rarity), _)) = found.first().copied() else {
+        return near;
+    };
+    for ((kind, rare), symbol) in found {
+        // Nothing much rarer than the best: `kwhr` is no slip for `KHR`.
+        let likely = kind == best && (kind == 0 || rare < rarity + 3);
+        if likely && near.len() < 3 && !near.iter().any(|n| n == symbol) {
+            near.push(symbol.to_string());
+        }
+    }
+    near
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -453,5 +733,65 @@ mod tests {
         assert_eq!(power(10, 3), 1000.0);
         assert_eq!(power(10, -3), 0.001);
         assert_eq!(power(2, 10), 1024.0);
+    }
+
+    #[test]
+    fn a_mistyped_unit_names_the_one_it_is_close_to() {
+        for (typed, meant) in [
+            ("kwh", "did you mean `kWh`?"),
+            ("KWH", "did you mean `kWh`?"),
+            ("Kg", "did you mean `kg`?"),
+            ("usd", "did you mean `USD`?"),
+            ("mhz", "did you mean `mHz` or `MHz`?"),
+            ("kwhr", "did you mean `kWh`?"),
+            ("hours", "did you mean `h`?"),
+            ("lbs", "did you mean `lb`?"),
+            ("kilometers", "did you mean `km`?"),
+            ("killograms", "did you mean `kg`?"),
+            ("gallons", "did you mean `gal` or `impgal`?"),
+            ("kph", "did you mean `km.h^-1`?"),
+            ("kwh.h^-1", "did you mean `kWh.h^-1`?"),
+            ("k", "did you mean `k.` or `K`?"),
+            ("milion", "did you mean `million`?"),
+        ] {
+            let said = did_you_mean(typed, true).unwrap_or_default();
+            assert_eq!(said, meant, "{typed}");
+        }
+        assert_eq!(did_you_mean("xyzzy", true), None);
+        assert_eq!(did_you_mean("", true), None);
+        // A scale is no unit to convert to.
+        assert_eq!(did_you_mean("milion", false), None);
+    }
+
+    /// Whatever unit is meant, by itself or with a usual prefix, a slip in its
+    /// case, a letter held down and its name written out all lead to it.
+    #[test]
+    fn every_unit_is_found_from_a_slip() {
+        let mut missed = Vec::new();
+        for unit in known()
+            .iter()
+            .filter(|u| !u.scale && ![3, 4].contains(&u.rare))
+        {
+            let symbol = &unit.symbol;
+            let first = symbol.chars().next().unwrap();
+            let mut slips = vec![
+                symbol.to_lowercase(),
+                symbol.to_uppercase(),
+                format!("{first}{symbol}"),
+            ];
+            let names = unit.names.iter().filter(|n| n.len() > 2);
+            slips.extend(names.map(|n| n.iter().collect::<String>()));
+            for slip in slips {
+                let sound = Unit::parse(&slip, Scope::Live).is_ok()
+                    || siquant::scale_word(&slip).is_some()
+                    || ALIASES
+                        .iter()
+                        .any(|(a, _)| [plain(&slip), slip.to_lowercase()].contains(&a.to_string()));
+                if !sound && !near(&slip, true).contains(symbol) {
+                    missed.push(format!("{slip} for {symbol}"));
+                }
+            }
+        }
+        assert!(missed.is_empty(), "{}: {}", missed.len(), missed.join(", "));
     }
 }

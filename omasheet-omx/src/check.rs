@@ -1510,6 +1510,33 @@ impl<'a> Checker<'a> {
         self.cur.push(Diagnostic::new(span, message));
     }
 
+    /// An error of an operator that was given the wrong types. Where a column
+    /// it reads is text because of a slip in the unit of a cell, `6kwh`, the
+    /// help is about that cell, and otherwise it is `help`.
+    fn err_text(&mut self, span: Span, message: impl Into<String>, help: Option<&str>) {
+        let slip = self
+            .col_refs
+            .iter()
+            .filter(|(at, ..)| at.src == span.src && span.start <= at.start && at.end <= span.end)
+            .find_map(|&(_, t, c)| self.slip_in(t, c));
+        let mut said = Diagnostic::new(span, message);
+        said.help = slip.or(help.map(String::from));
+        self.cur.push(said);
+    }
+
+    /// The help for the first cell of a column that is text only because of
+    /// a slip in its unit.
+    fn slip_in(&self, t: usize, c: usize) -> Option<String> {
+        let ColSrc::Data(h) = self.sheets[t].cols[c].src else {
+            return None;
+        };
+        let decl = &self.ast?.sheets[self.sheets[t].decl];
+        decl.rows
+            .iter()
+            .filter_map(|row| row.get(h))
+            .find_map(|cell| crate::units::mistyped(&cell.text))
+    }
+
     fn err_help(&mut self, span: Span, message: impl Into<String>, help: impl Into<String>) {
         self.cur
             .push(Diagnostic::new(span, message).with_help(help));
@@ -3569,6 +3596,16 @@ impl<'a> Checker<'a> {
             } else {
                 "a"
             };
+            if want.is_quantity()
+                && let Some(help) = crate::units::mistyped(text)
+            {
+                self.err_help(
+                    span,
+                    format!("`{text}` is not {article} `{want}` literal"),
+                    help,
+                );
+                return None;
+            }
             self.err_help(
                 span,
                 format!("`{text}` is not {article} `{want}` literal"),
@@ -4247,11 +4284,13 @@ impl<'a> Checker<'a> {
                 }
             };
             let Some(s) = found else {
-                self.err_help(
+                self.err_text(
                     span,
                     format!("cannot apply `{sym}` to {a} and {b}"),
-                    "add or subtract quantities with units, as `5kg + 300g`; multiply or divide \
-                     them by a number or another quantity; a power takes a whole number",
+                    Some(
+                        "add or subtract quantities with units, as `5kg + 300g`; multiply or \
+                         divide them by a number or another quantity; a power takes a whole number",
+                    ),
                 );
                 return fail;
             };
@@ -4271,7 +4310,7 @@ impl<'a> Checker<'a> {
             S::Scientific
         } else if op.is_arithmetic() {
             if !(a.is_numeric() && b.is_numeric()) {
-                self.err(span, format!("cannot apply `{sym}` to {a} and {b}"));
+                self.err_text(span, format!("cannot apply `{sym}` to {a} and {b}"), None);
                 return fail;
             }
             if unknown {
@@ -4356,7 +4395,11 @@ impl<'a> Checker<'a> {
                         "compare their parts, for example `abs(z) < abs(w)`, or use `=` and `!=`",
                     );
                 } else {
-                    self.err(span, format!("cannot compare {a} and {b} with `{sym}`"));
+                    self.err_text(
+                        span,
+                        format!("cannot compare {a} and {b} with `{sym}`"),
+                        None,
+                    );
                 }
                 return fail;
             }
@@ -5260,7 +5303,11 @@ impl<'a> Checker<'a> {
                     Func::Sum | Func::Mean | Func::Median if s.is_quantity() => s,
                     Func::Product if s.is_quantity() => S::Any,
                     Func::Sum | Func::Mean | Func::Median | Func::Product if !s.is_numeric() => {
-                        self.err(span, format!("cannot take the `{name}` of {s} values"));
+                        self.err_text(
+                            span,
+                            format!("cannot take the `{name}` of {s} values"),
+                            None,
+                        );
                         return fail;
                     }
                     Func::Mean | Func::Median if s.is_int() || s.is_decimal() => S::Decimal,
@@ -5802,7 +5849,11 @@ impl<'a> Checker<'a> {
                 if let ExprKind::Lit(Lit::String(text)) = &args[1].kind
                     && let Err(e) = siquant::Unit::parse(text, siquant::Scope::Any)
                 {
-                    self.err(args[1].span, format!("`{text}` is not a unit: {e}"));
+                    let said = format!("`{text}` is not a unit: {e}");
+                    match crate::units::did_you_mean(text, false) {
+                        Some(help) => self.err_help(args[1].span, said, help),
+                        None => self.err(args[1].span, said),
+                    }
                     return fail;
                 }
                 (Node::new(Ir::Call(Func::ToUnit, vec![arg, unit]), span), ty)

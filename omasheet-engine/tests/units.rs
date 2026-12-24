@@ -1097,3 +1097,37 @@ fn money_with_no_format_is_grouped_and_its_code_set_apart() {
         ["1,234.50 USD", "$1234.50", "1234.50", "1,234.50 USD"]
     );
 }
+
+#[test]
+fn a_slip_in_the_unit_of_a_cell_is_named() {
+    // In a column of a type, the cell itself is the error.
+    let help = |text: &str| {
+        let (_, diags) = omasheet_engine::omx::compile(text, 0);
+        diags
+            .iter()
+            .filter_map(|d| d.help.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let said = help("sheet S\n\nLoad : Power[kW]\n\n| Load |\n| --- |\n| 5kw |\n");
+    assert!(said.contains("did you mean `kW`"), "{said}");
+    let said = help("sheet S\n\nCost : Currency[USD]\n\n| Cost |\n| --- |\n| 6usd |\n");
+    assert!(said.contains("did you mean `USD`"), "{said}");
+    // With no type, `6kwh` is text, and the formula that reads it says why
+    // it cannot.
+    let said =
+        help("sheet S\n\n| Used | Twice |\n| --- | --- |\n| 6kwh | * |\n\nTwice := Used * 2\n");
+    assert!(said.contains("did you mean `kWh`"), "{said}");
+    // Beside cells that are right, it is found when the values are.
+    let out = view(
+        "test.omx",
+        "sheet S\n\n| Used | Twice |\n| --- | --- |\n| 5kWh | * |\n| 6kwh | * |\n\nTwice := Used * 2\n",
+    );
+    let e = out.errors.join("\n");
+    assert!(e.contains("did you mean `kWh`"), "{e}");
+    // Text that is no slip is left alone.
+    let said = help(
+        "sheet S\n\n| Used | Twice |\n| --- | --- |\n| 6 of them | * |\n\nTwice := Used * 2\n",
+    );
+    assert!(!said.contains("did you mean"), "{said}");
+}
