@@ -88,7 +88,7 @@ fi
 missing_libraries() {
   local f own lib found
   find "$APP/Contents" -type f -print0 | while IFS= read -r -d '' f; do
-    file -b "$f" | grep -q '^Mach-O' || continue
+    [[ $(file -b "$f") == Mach-O* ]] || continue
     own=$(otool -D "$f" | tail -n 1)
     otool -L "$f" | sed -n 's/^[[:space:]]\(.*\) (compatibility.*/\1/p' | sort -u | while IFS= read -r lib; do
       [[ $lib != "$own" ]] || continue
@@ -108,6 +108,21 @@ missing=$(missing_libraries)
 # Asked for a page with no backend, Qt stops the app.
 [[ ! -f $WEBVIEW || -f $APP/Contents/PlugIns/webview/libqtwebview_darwin.dylib ]] \
   || { echo "libqtwebview_darwin.dylib missing from the bundle: macdeployqt failed" >&2; exit 1; }
+
+# Homebrew's libraries are built for the macOS of the Mac they are installed on,
+# and the app needs whatever the newest of them does. Say so in Info.plist, or
+# an older Mac opens the app only for it to crash.
+needed_macos() {
+  local f
+  find "$APP/Contents" -type f -print0 | while IFS= read -r -d '' f; do
+    [[ $(file -b "$f") == Mach-O* ]] || continue
+    otool -l "$f" | awk '/ cmd /{c=$2} c=="LC_BUILD_VERSION" && $1=="minos" || c=="LC_VERSION_MIN_MACOSX" && $1=="version" {print $2}'
+  done
+}
+PLIST=$PWD/$APP/Contents/Info.plist
+OLDEST=$({ plutil -extract LSMinimumSystemVersion raw -o - "$PLIST"; echo; needed_macos; } | sort -V | tail -n 1)
+plutil -replace LSMinimumSystemVersion -string "$OLDEST" "$PLIST"
+echo "The app needs macOS $OLDEST or later"
 
 # Rewriting the binary broke its signature, and Apple silicon will not run an
 # unsigned one: sign it ad hoc (no developer identity).

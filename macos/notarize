@@ -7,8 +7,8 @@
 # The options say who you are, and go to notarytool as they are, such as
 # --keychain-profile omasheet.
 #
-# Takes macos/dist/signed/Omasheet.app, attaches Apple's ticket to it, and
-# leaves macos/dist/signed/omasheet-macos-<arch>.zip.
+# Takes macos/dist/signed/Omasheet.app and leaves
+# macos/dist/signed/omasheet-macos-<arch>.zip, with Apple's ticket in the app.
 
 set -euo pipefail
 
@@ -41,7 +41,10 @@ if [[ $STATUS != Accepted ]]; then
   fail "Apple did not notarize the app"
 fi
 
-# The ticket goes in the app, as a zip cannot hold one, so zip it afterwards.
+# The ticket goes in the app, as a zip cannot hold one, so zip it afterwards. In
+# a copy, as macOS can refuse to let anything change an app that it knows.
+ditto "$APP" "$WORK/Omasheet.app"
+APP=$WORK/Omasheet.app
 xcrun stapler staple "$APP"
 xcrun stapler validate "$APP"
 codesign --verify --deep --strict "$APP" || fail "the signature does not verify"
