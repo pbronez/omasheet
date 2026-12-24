@@ -2052,6 +2052,7 @@ dependencies = [
  "omasheet-engine",
  "omasheet-interop",
  "omasheet-md",
+ "omasheet-omx",
  "rust_xlsxwriter",
 ]
 
@@ -2132,6 +2133,7 @@ dependencies = [
  "omasheet-engine",
  "omasheet-interop",
  "omasheet-md",
+ "omasheet-plot",
  "siquant",
 ]
 
