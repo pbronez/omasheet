@@ -69,14 +69,20 @@ Applications stay the Homebrew ones.
 
 ## Deploy
 
-Push to `main`. Two workflows then each make a commit of their own on `main`:
+Work goes to the `integration` branch, by pull request. That runs the tests and
+nothing else. To put what has gathered there in people's hands, open a pull
+request from `integration` to `main` and merge it with a merge commit, not a
+squash, so that the two branches keep a common history.
+
+Two workflows then each make a commit of their own on `main`:
 
 - **Homebrew pin** points the formula at what you pushed, at once. It does not
   wait for the tests.
 - **Mac release** builds, signs and notarizes the app, waits for the tests, and
   points the cask at it. Expect most of an hour, more when GitHub is short of
   Macs. If any step fails, the cask stays on the version before. See
-  [signing.md](signing.md#signed-releases-from-github) for its settings.
+  [signing.md](signing.md#signed-releases-from-github) for its settings, or
+  [release from your own Mac](signing.md#releasing-from-your-mac) instead.
 
 When you want it installed:
 
@@ -84,14 +90,16 @@ When you want it installed:
 brew update && brew upgrade omasheet-app    # or omasheet, for the formula
 ```
 
-Nothing is installed until you run that. As the workflows commit to `main`, run
-`git pull` in your checkout before you next push from it.
+Nothing is installed until you run that. The workflows' commits only touch
+`Formula/` and `Casks/`, so `integration` does not need them. If you change
+those files yourself, merge `main` into `integration` first.
 
 The version is the one in `Cargo.toml` followed by the number of commits, such
-as `0.1.15.721`, so every push counts as an upgrade.
+as `0.1.15.721`, so every merge to `main` counts as an upgrade.
 
-To go back, revert the change itself on `main` and upgrade as usual. Reverting
-only the pin does not last, as the next push moves it again.
+To go back, revert the change itself, on `integration` and then `main`, and
+upgrade as usual. Reverting only the pin does not last, as the next push moves
+it again.
 
 The workflows run `scripts/brew-pin` and `scripts/cask-pin`, which can also be
 run by hand: commit and push the file they change.
