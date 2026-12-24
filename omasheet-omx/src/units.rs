@@ -368,6 +368,121 @@ pub fn power(base: u8, exp: i16) -> f64 {
     }
 }
 
+/// The help for `text`, which was meant for a unit and is not one: the units
+/// it is close to, `did you mean `kWh`?`, or `None` where nothing is.
+pub fn did_you_mean(text: &str) -> Option<String> {
+    let near = close_to(text);
+    let (last, rest) = near.split_last()?;
+    let mut said = String::new();
+    for (i, unit) in rest.iter().enumerate() {
+        said += if i > 0 { ", " } else { "" };
+        said += &format!("`{unit}`");
+    }
+    if !rest.is_empty() {
+        said += " or ";
+    }
+    Some(format!("did you mean {said}`{last}`?"))
+}
+
+/// The units that `text` may be a slip for, the likeliest first and three at
+/// most: `kwh` is `kWh`, and `mhz` may be `mHz` or `MHz`. In a compound unit
+/// one term may be wrong, as in `kwh.h^-1`.
+fn close_to(text: &str) -> Vec<String> {
+    let terms: Vec<&str> = text.split('.').collect();
+    let symbol = |term: &str| term.split('^').next().unwrap_or(term).to_string();
+    let mut wrong = terms
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| Unit::parse(&symbol(t), Scope::Live).is_err());
+    let (Some((at, term)), None) = (wrong.next(), wrong.next()) else {
+        return Vec::new();
+    };
+    let typed = symbol(term);
+    let whole = |unit: &String| {
+        let mut out: Vec<String> = terms.iter().map(|t| t.to_string()).collect();
+        out[at] = format!("{unit}{}", &term[typed.len()..]);
+        out.join(".")
+    };
+    symbols_near(&typed)
+        .iter()
+        .map(whole)
+        .filter(|unit| Unit::parse(unit, Scope::Live).is_ok())
+        .collect()
+}
+
+/// The unit symbols near `typed`: the same letters in another case, or else
+/// the unit of that name, `hours`, or else one letter out.
+fn symbols_near(typed: &str) -> Vec<String> {
+    /// `Meters` and `metre` alike, for a comparison of names.
+    fn plain(name: &str) -> String {
+        let name = name.to_lowercase();
+        let name = name.strip_suffix('s').unwrap_or(&name);
+        match name.strip_suffix("re") {
+            Some(stem) => format!("{stem}er"),
+            None => name.to_string(),
+        }
+    }
+    let registry = Registry::builtin();
+    // A prefix by itself, the `k` of `5k`, is a scale cut short.
+    if typed.is_empty() || registry.prefixes().any(|p| p.symbol == typed) {
+        return Vec::new();
+    }
+    let lower = typed.to_lowercase();
+    let name = plain(typed);
+    let long_enough = typed.chars().count() >= 3;
+    // How far off it is, and how many letters differ at that.
+    let mut found: Vec<((u8, usize), String)> = Vec::new();
+    let mut consider = |symbol: String, unit_name: String, currency: bool| {
+        let rank = if symbol.to_lowercase() == lower {
+            let changed = symbol.chars().zip(typed.chars()).filter(|(a, b)| a != b);
+            (0, changed.count())
+        } else if long_enough && plain(&unit_name) == name {
+            (1, 0)
+        } else if long_enough
+            && !currency
+            && symbol.chars().count() >= 3
+            && crate::check::edit_distance(&symbol, typed) == 1
+        {
+            (2, 0)
+        } else {
+            return;
+        };
+        if Unit::parse(&symbol, Scope::Live).is_ok() {
+            found.push((rank, symbol));
+        }
+    };
+    for unit in registry.units().filter(|u| u.live) {
+        consider(
+            unit.symbol.to_string(),
+            unit.name.to_string(),
+            unit.currency,
+        );
+        if unit.prefixable != siquant::Prefixable::None {
+            for prefix in registry.prefixes() {
+                consider(
+                    format!("{}{}", prefix.symbol, unit.symbol),
+                    format!("{}{}", prefix.name, unit.name),
+                    unit.currency,
+                );
+            }
+        }
+    }
+    found.sort_by_key(|(rank, _)| *rank);
+    let best = found.first().map(|((kind, _), _)| *kind);
+    let mut near: Vec<String> = Vec::new();
+    for ((kind, _), symbol) in found {
+        if Some(kind) == best && !near.contains(&symbol) {
+            near.push(symbol);
+        }
+    }
+    // Close to a great many is close to none.
+    if best == Some(2) && near.len() > 3 {
+        return Vec::new();
+    }
+    near.truncate(3);
+    near
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -453,5 +568,26 @@ mod tests {
         assert_eq!(power(10, 3), 1000.0);
         assert_eq!(power(10, -3), 0.001);
         assert_eq!(power(2, 10), 1024.0);
+    }
+
+    #[test]
+    fn a_mistyped_unit_names_the_one_it_is_close_to() {
+        for (typed, meant) in [
+            ("kwh", "did you mean `kWh`?"),
+            ("KWH", "did you mean `kWh`?"),
+            ("Kg", "did you mean `kg`?"),
+            ("usd", "did you mean `USD`?"),
+            ("mhz", "did you mean `mHz` or `MHz`?"),
+            ("kwhr", "did you mean `kWh`?"),
+            ("hours", "did you mean `h`?"),
+            ("kilometers", "did you mean `km`?"),
+            ("kwh.h^-1", "did you mean `kWh.h^-1`?"),
+        ] {
+            assert_eq!(did_you_mean(typed).unwrap_or_default(), meant, "{typed}");
+        }
+        // Nothing close, a scale cut short, and nothing at all.
+        for typed in ["xyzzy", "k", "M", ""] {
+            assert_eq!(did_you_mean(typed), None, "{typed}");
+        }
     }
 }

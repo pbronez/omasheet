@@ -315,13 +315,20 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
         }
         if c.is_ascii_digit() {
             let (tok, end) = number(text, i, units).map_err(|(msg, s, e)| {
-                let d = Diagnostic::new(span(s, e), msg);
-                if text[s..e].chars().any(|ch| ch.is_ascii_alphabetic()) {
-                    d.with_help(
+                let unit = text[s..e]
+                    .trim_start_matches(|ch: char| ch.is_ascii_digit() || "._".contains(ch));
+                if !unit.chars().any(|ch| ch.is_ascii_alphabetic()) {
+                    return Diagnostic::new(span(s, e), msg);
+                }
+                // A slip in the unit is the unit's error: the number is sound.
+                match units::did_you_mean(unit) {
+                    Some(help) if units => {
+                        Diagnostic::new(span(e - unit.len(), e), format!("`{unit}` is not a unit"))
+                            .with_help(help)
+                    }
+                    _ => Diagnostic::new(span(s, e), msg).with_help(
                         "a unit is written right after the number, in SI, as `5kg` or `9.81m.s^-2`",
-                    )
-                } else {
-                    d
+                    ),
                 }
             })?;
             out.push(Token {
@@ -1617,5 +1624,16 @@ mod tests {
                 "the type `{t}` is a unit"
             );
         }
+    }
+
+    #[test]
+    fn a_slip_in_a_unit_is_marked_at_the_unit() {
+        let d = lex_with("1250kwh + 1", 0, 0, true).unwrap_err();
+        assert_eq!(d.message, "`kwh` is not a unit");
+        assert_eq!((d.span.start, d.span.end), (4, 7));
+        assert_eq!(d.help.as_deref(), Some("did you mean `kWh`?"));
+        // Nothing is close to this, so the number is still what is wrong.
+        let d = lex_with("5xyzzy", 0, 0, true).unwrap_err();
+        assert_eq!(d.message, "`5xyzzy` is not a number");
     }
 }
