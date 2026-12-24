@@ -1,19 +1,25 @@
-// PROTOTYPE, throwaway. Tap a block to edit its source, with the fence lines hidden and protected.
+// PROTOTYPE, throwaway. Tap a value to change it, or the pencil to edit the source, with the fence lines hidden and protected.
 // Money: brief or full, by the fence (```omx full), the note (omx-money: full) or the setting.
-import { Plugin, PluginSettingTab, Setting, Platform, Notice, MarkdownView, MarkdownRenderer, MarkdownRenderChild, setIcon, editorLivePreviewField } from "obsidian";
+import { Plugin, PluginSettingTab, Setting, Platform, Notice, MarkdownView, MarkdownRenderer, MarkdownRenderChild, Menu, setIcon, editorLivePreviewField } from "obsidian";
 import { EditorView, Decoration, WidgetType, keymap } from "@codemirror/view";
-import { StateField, EditorState, Prec, Transaction } from "@codemirror/state";
+import { StateField, StateEffect, EditorState, Prec, Transaction } from "@codemirror/state";
 import { gunzipSync } from "fflate";
 import * as glue from "../build/omasheet_obsidian_engine.js";
 import packed from "../build/engine.b64";
 import { money as moneyText, isBrief, isCurrency, isOmx, separators } from "./money.js";
+import { parse, readNumber, unitsBeside, write } from "./fields.js";
 
-let engine;
+let engine, compiled;
 async function start() {
   const t = atob(packed), z = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) z[i] = t.charCodeAt(i);
-  engine = glue.initSync({ module: await WebAssembly.compile(gunzipSync(z)) });
+  compiled = await WebAssembly.compile(gunzipSync(z)); engine = glue.initSync({ module: compiled });
 }
 function calc(md) {
+  try { return run(md); } catch (e) { // it stopped part way: start afresh, and say so rather than show an old result
+    console.error("Omasheet stopped", e); glue.initSync({ module: compiled }); return { ok: false, out: "Omasheet stopped while calculating this note" };
+  }
+}
+function run(md) {
   const b = new TextEncoder().encode(md), p = engine.alloc(b.length);
   new Uint8Array(engine.memory.buffer, p, b.length).set(b);
   const ok = engine.render_md(p, b.length, 1, Date.now() * 1000);
@@ -100,7 +106,7 @@ function itemsOf(lines) {
   for (const i of out) i.expr ??= i.lines.map((l) => l.text).join("\n").slice(i.lines[0].text.match(/^\w+\s+\S+/)?.[0].length ?? 0);
   return out;
 }
-function scan(text) {
+function scan(text, part) {
   const skip = [], blocks = []; let m;
   const fm = /^---\n[\s\S]*?\n---\n/.exec(text); if (fm) skip.push([0, fm[0].length]);
   const fence = /^(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)^\1[ \t]*$/gm;
@@ -122,18 +128,35 @@ function scan(text) {
     found.push({ kind: "inline", from: o, to: c + 2, expr: text.slice(o + 2, c) }); at = c + 2;
   }
   const opt = (k) => (new RegExp(`^${k}:\\s*(\\w+)`, "m").exec(fm?.[0] || "") || [])[1];
-  return { found, blocks, money: opt("omx-money") };
+  const list = /^files?:[ \t]*(.*)((?:\n[ \t]*- .*)*)/m.exec(fm?.[0] || ""), clean = (f) => f.trim().replace(/^["']|["']$/g, "").trim();
+  const names = list ? [...list[1].replace(/^\[|\]\s*$/g, "").split(","), ...list[2].split("\n").map((l) => l.replace(/^\s*- /, ""))].map(clean).filter(Boolean) : [];
+  // A note is only calculated if it asks to be, so {{date}} in a template is left alone.
+  const on = part || blocks.length || names.length || opt("omx") === "true";
+  return { text, found: on ? found : [], blocks, files: names, money: opt("omx-money") };
 }
+// The .omx files that notes name. `null` is a file that isn't there, and a file not read yet is asked for.
+const files = { text: new Map(), rev: 0, ask: () => {} };
 const uses = (expr, name) => new RegExp(`(?<![\\p{L}\\p{N}_.])${name}(?![\\p{L}\\p{N}_])`, "u").test(expr.replace(/'[^']*'/g, ""));
 
 // Calculate a note. A mistake fails its own line and whatever depends on it, and nothing else.
 // The engine never sees a name that failed, so it can't fall back to a built-in of the same name.
 function compute(text) {
-  const s = scan(text), bad = new Map(), items = [...s.blocks.flatMap((b) => b.items), ...s.found];
+  const s = scan(text), bad = new Map(), gone = [], linked = [];
+  for (const file of s.files) {
+    const t = files.text.get(file); if (t === undefined) files.ask(file);
+    if (typeof t !== "string") { const i = { kind: "file", file, expr: "", lines: [] }; gone.push(i); bad.set(i, { text: t === null ? `${file} isn't in this vault` : `${file} is being read`, line: 0 }); continue; }
+    let at = 0; const lines = t.replace(/\n$/, "").split("\n").map((text) => { const l = { from: at, to: at + text.length, text, n: 0 }; at += text.length + 1; return l; }); lines.forEach((l, n) => (l.n = n + 1));
+    linked.push(...itemsOf(lines).map((i) => Object.assign(i, { file })));
+  }
+  const items = [...linked, ...s.blocks.flatMap((b) => b.items), ...s.found];
   const names = new Map(); for (const i of items) if (i.name) names.set(i.name, [...(names.get(i.name) || []), i]);
   for (const [n, l] of names) if (l.length > 1) l.forEach((i) => bad.set(i, { text: `${n} is defined more than once`, line: 0 }));
   for (const i of items) if (!bad.has(i) && (i.kind === "const" || i.kind === "inline") && !i.expr.trim()) bad.set(i, { text: "needs a value", line: 0 });
-  const spread = () => { for (let again = true; again;) { again = false; for (const i of items) if (!bad.has(i)) { const why = [...bad.keys()].find((b) => b.name && uses(i.expr, b.name)); if (why) { bad.set(i, { waits: why.name }); again = true; } } } };
+  // What is wrong with an item by itself: a bracket left open would otherwise swallow the lines after it.
+  const alone = (i) => { const r = calc(i.kind === "inline" ? `{{ ${i.expr.replace(/\n/g, " ")} }}` : ["```omx", ...i.lines.map((l) => l.text), "```"].join("\n")); return r.ok ? null : /error: ([^\n]*)/.exec(r.out)?.[1]; };
+  const open = (i) => { const t = i.expr.replace(/'[^']*'/g, ""); return [["(", ")"], ["[", "]"], ["{", "}"]].some(([a, z]) => t.split(a).length !== t.split(z).length); };
+  for (const i of items) if (!bad.has(i) && i.kind !== "sheet" && i.kind !== "plot" && open(i)) { const text = alone(i); if (text) bad.set(i, { text, line: 0 }); }
+  const spread = () => { for (let again = true; again;) { again = false; for (const i of items) if (!bad.has(i)) { const why = [...bad.keys()].find((b) => b.name && uses(i.expr, b.name)); if (why) { bad.set(i, { waits: why }); again = true; } } } };
   const vals = new Map();
   for (let turn = 0; turn < 12; turn++) {
     spread();
@@ -152,22 +175,39 @@ function compute(text) {
     let any = false;
     for (const part of r.out.split(/\n(?=\S*:\d+:\d+: error: )/)) {
       const m = /:(\d+):(\d+): error: ([^\n]*)/.exec(part), o = m && owner[+m[1]]; if (!o || bad.has(o[0])) continue;
+      // A name nothing defines, where a file is missing: the file is what is wrong.
+      if (gone.length && /unknown name|not defined|no (?:sheet|constant|column|name)|unknown/i.test(m[3])) { bad.set(o[0], { waits: gone[0] }); any = true; continue; }
       const help = /= help: (did you mean [^\n]*)/.exec(part)?.[1], typed = /`([^`]*)`/.exec(m[3])?.[1], line = o[0].lines?.[o[1]], at = +m[2] - 1;
       const cell = /`([^`]*)` in the cell `([^`]*)` is not a unit: (did you mean [^\n]*)/.exec(part);
-      if (cell && o[0].kind === "sheet") { // the mistake is in a cell, wherever it was found
-        const k = o[0].lines.findIndex((l) => /^\s*\|/.test(l.text) && cellsOf(l.text).some((c) => c.text === cell[2])), c = k >= 0 && cellsOf(o[0].lines[k].text).find((c) => c.text === cell[2]);
-        if (c) { bad.set(o[0], { text: `\`${cell[1]}\` is not a unit`, line: k, fix: { at: c.from + cell[2].lastIndexOf(cell[1]), typed: cell[1], to: [...cell[3].matchAll(/`([^`]*)`/g)].map((x) => x[1]) } }); any = true; continue; }
+      if (cell) { // the mistake is in a cell, wherever it was found
+        const row = (i) => i.kind === "sheet" ? i.lines.findIndex((l) => /^\s*\|/.test(l.text) && cellsOf(l.text).some((c) => c.text === cell[2])) : -1;
+        const from = [o[0], ...good].find((i) => row(i) >= 0);
+        if (from) {
+          const line = row(from), c = cellsOf(from.lines[line].text).find((c) => c.text === cell[2]);
+          bad.set(from, { text: `\`${cell[1]}\` is not a unit`, line, fix: { at: c.from + cell[2].lastIndexOf(cell[1]), typed: cell[1], to: [...cell[3].matchAll(/`([^`]*)`/g)].map((x) => x[1]) } });
+          any = true; continue; // what reads the sheet then waits for it
+        }
       }
       const fix = help && line && line.text.slice(at, at + typed.length) === typed ? { at, typed, to: [...help.matchAll(/`([^`]*)`/g)].map((x) => x[1]) } : undefined;
       bad.set(o[0], { text: m[3] + (help && !fix ? `; ${help}` : ""), line: o[1], fix }); any = true;
     }
-    if (!any) { good.forEach((i) => bad.set(i, { text: r.out.split("\n")[0], line: 0 })); break; }
+    if (!any) { // nothing said where: try each by itself, and only blame them all if that finds nothing
+      const text = /error: ([^\n]*)/.exec(r.out)?.[1] ?? r.out.split("\n")[0], own = good.filter((i) => alone(i) === text);
+      (own.length ? own : good).forEach((i) => bad.set(i, { text, line: 0 })); if (!own.length) break;
+    }
   }
-  const res = (i) => { const b = bad.get(i); return b ? (b.waits ? { state: "waits", text: `waiting for ${b.waits}`, line: 0 } : { state: "bad", text: b.text, line: b.line, fix: b.fix }) : { state: "ok", ...vals.get(i) }; };
+  // What is wrong with a value, and where the mistake behind it is.
+  const res = (i) => {
+    const b = bad.get(i); if (!b) return { state: "ok", ...vals.get(i) };
+    if (!b.waits) return { state: "bad", text: b.text, line: b.line, fix: b.fix, why: i };
+    let why = b.waits; while (bad.get(why)?.waits) why = bad.get(why).waits;
+    const w = bad.get(why), where = why.kind === "file" || !why.file ? "" : `${why.file}, line ${why.lines[w.line || 0]?.n}: `;
+    return { state: "waits", text: `needs ${why.name || why.file}`, line: 0, why, reason: where + w.text };
+  };
   return { ...s, res, input: (i) => i.kind === "const" && ![...names.keys()].some((n) => uses(i.expr, n)) && !/[()[\]*/+]|\w\s+\w/.test(i.expr) };
 }
 let last = [];
-const model = (text) => { const hit = last.find((x) => x[0] === text); if (hit) return hit[1]; const m = compute(text); last = [[text, m], ...last.slice(0, 5)]; return m; };
+const model = (text) => { const hit = last.find((x) => x[0] === text && x[2] === files.rev); if (hit) return hit[1]; const m = compute(text); last = [[text, m, files.rev], ...last.slice(0, 5)]; return m; };
 
 // ---------- what happened, for the report ----------
 const log = []; const t0 = Date.now();
@@ -176,7 +216,7 @@ const what = (e) => !e ? "nothing" : e.tagName ? e.tagName.toLowerCase() + (type
 const watch = (label) => { note(label); for (const ms of [100, 500, 1200]) setTimeout(() => note(`  +${ms}ms focus on ${what(document.activeElement)}, visible height ${Math.round(window.visualViewport?.height ?? innerHeight)}`), ms); };
 
 // ---------- how a value reads ----------
-const settings = { briefMoney: true };
+const settings = { briefMoney: true, editInTable: true };
 const briefIn = (m, b) => isBrief({ info: b?.info, note: m.money, setting: settings.briefMoney });
 const sep = separators();
 const group = (n) => n.replace(/\B(?=(\d{3})+$)/g, sep.group);
@@ -198,7 +238,7 @@ function pretty(raw, brief, head) {
 const reveal = (at) => EditorView.scrollIntoView(at, { y: "nearest", yMargin: Platform.isMobile ? 110 : 5 });
 
 // ---------- drawing ----------
-const live = new Set();
+const live = new Set(), redraw = StateEffect.define(), paused = StateEffect.define();
 function sheetTable(t, brief) {
   const c = document.importNode(t, true); c.className = "omxp-sheet";
   const heads = [...c.querySelectorAll("th")].map((h) => /\[([A-Z0-9]+)\]$/.exec(h.textContent)?.[1]);
@@ -208,42 +248,146 @@ function sheetTable(t, brief) {
 const show = (el, r, brief) => {
   el.empty(); el.className = "omxp-v omxp-" + r.state; el.title = "";
   if (r.state === "ok" && r.table) { el.append(sheetTable(r.table, brief)); return; }
-  const p = r.state === "ok" ? pretty(r.text, brief) : { text: r.state === "waits" ? "…" : "⚠ " + r.text, full: r.text };
+  const p = r.state === "ok" ? pretty(r.text, brief) : { text: r.state === "waits" ? r.text || "…" : "⚠ " + r.text, full: r.reason || r.text };
   el.setText(p.text); if (p.full) { el.title = p.full; el.setAttribute("aria-label", p.full); } else el.removeAttribute("aria-label");
 };
 // A tap on a drawn cell goes to that cell where it is written, and on a calculated one to the formula of its column.
-function cellTaps(el, item, on) {
+function cellTaps(el, item, on, field) {
   const t = tableOf(item), trs = [...el.querySelectorAll("tbody tr")]; if (!t) return;
   const cols = [...el.querySelectorAll("th")].map((h) => bare(h.textContent)), place = (l, i) => { const c = cellsOf(l.text)[i]; return c && c.text !== "*" ? c.from + caret(c.text) : null; };
   const wire = (tr, l) => [...tr.children].forEach((e, i) => {
     const k = t.names.indexOf(cols[i]), ch = k < 0 ? null : place(l, k), f = t.formula(cols[i]);
+    if (ch !== null && field?.(e, l, k, cellsOf(l.text)[k])) return;
     if (ch !== null) on(e, l, ch); else if (f) on(e, f, f.text.trimEnd().length); else on(e, l);
   });
   const head = el.querySelector("thead tr"); if (head) wire(head, t.head);
   if (trs.length === t.rows.length) trs.forEach((tr, n) => wire(tr, t.rows[n]));
 }
+// Opens a field over a drawn value. `f` is the value taken apart, by fields.js.
+// `o.done(text, move)` writes it, where `move` is 1 for the next field, -1 for the one before and 0 to stay; `o.look(text)` shows what it would change.
+function openField(host, f, o) {
+  if (host.querySelector(".omxp-field")) return;
+  const was = [...host.childNodes]; let unit = f.unit, over = false, held = false; host.empty(); host.addClass("omxp-open");
+  const box = host.createSpan({ cls: "omxp-field" }), input = box.createEl("input", { type: f.kind === "date" ? "date" : "text" });
+  input.value = f.kind === "number" ? f.value.replace(".", sep.dot) : f.value; input.setAttribute("aria-label", o.label);
+  const size = () => { if (f.kind !== "date") input.style.width = `${Math.max(4, input.value.length + 1)}ch`; }; size();
+  const value = () => f.kind === "number" ? readNumber(input.value, sep) : f.kind === "date" ? input.value || null : /['{}\\]/.test(input.value) && !f.bare ? null : input.value;
+  const text = () => { const v = value(); return v === null ? null : v === f.value && unit === f.unit ? f.as : write(f, v, unit); };
+  const close = () => { over = true; host.removeClass("omxp-open"); host.replaceChildren(...was); };
+  const finish = (move, stay = move) => {
+    if (over) return; const t = text();
+    if (t === null) { if (stay) { input.addClass("omxp-wrong"); return; } new Notice(`"${input.value}" isn't a ${f.kind === "number" ? "number" : f.kind}, so nothing was changed`); close(); o.look(null); return; }
+    over = true; note(`field ${f.kind} written, move ${move}`); if (t === f.as && !move) { close(); return; } o.done(t, move);
+  };
+  input.addEventListener("input", () => { size(); const t = text(); input.toggleClass("omxp-wrong", t === null); if (t !== null) o.look(t); });
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation(); if (e.isComposing) return;
+    if (e.key === "Enter") { e.preventDefault(); finish(o.cell ? 1 : 0, true); } else if (e.key === "Tab") { e.preventDefault(); finish(e.shiftKey ? -1 : 1); } else if (e.key === "Escape") { close(); o.look(null); }
+  });
+  input.addEventListener("blur", () => setTimeout(() => { if (!held && document.activeElement !== input) finish(0); }, 0));
+  for (const k of ["click", "mousedown", "touchstart", "paste", "beforeinput"]) box.addEventListener(k, (e) => e.stopPropagation());
+  const button = (label, name, run) => { const b = box.createEl("button", { text: label, attr: { "aria-label": name } }); b.addEventListener("mousedown", (e) => e.preventDefault()); b.addEventListener("click", (e) => { e.preventDefault(); run(e); }); return b; };
+  // A phone's number keypad has no minus sign.
+  if (f.kind === "number") { input.inputMode = "decimal"; if (Platform.isMobile) button("±", "Change the sign", () => { input.value = input.value.startsWith("-") ? input.value.slice(1) : "-" + input.value; input.dispatchEvent(new Event("input")); input.focus(); }); }
+  const others = unit ? unitsBeside(unit, isCurrency) : [];
+  if (unit && !others.length) box.createSpan({ text: unit, cls: "omxp-unit" });
+  if (others.length) {
+    const chip = button(`${unit} ▾`, "Change the unit", (e) => {
+      const v = value(); if (v === null) { input.addClass("omxp-wrong"); return; } held = true; let chose = false;
+      const menu = new Menu(), pick = (u, n) => { chose = true; held = false; over = true; o.done(write(f, n, u), 0); };
+      for (const u of others) menu.addItem((i) => i.setTitle(u).setChecked(u === unit).setSection("unit").onClick(() => pick(u, v)));
+      if (!isCurrency(unit)) for (const u of others) if (u !== unit) { const n = converted(v, unit, u); if (n) menu.addItem((i) => i.setTitle(`Convert to ${n.about ? "about " : ""}${n.text.replace(".", sep.dot)} ${u}`).setSection("convert").onClick(() => pick(u, n.text))); }
+      menu.onHide(() => setTimeout(() => { if (!chose) { held = false; input.focus(); } }, 0)); menu.showAtMouseEvent(e);
+    });
+    chip.addClass("omxp-unit");
+  }
+  input.focus(); if (f.kind !== "date") input.select(); else try { input.showPicker?.(); } catch { /* only on a tap */ }
+  note(`field ${f.kind} opened`);
+}
+// The same amount in another unit, as short as it can be written, and whether that rounds it. Null where it can't be converted.
+function converted(n, from, to) {
+  const r = calc(`{{ (${n}${from}).to('${to}') }}`); if (!r.ok) return null;
+  const said = new DOMParser().parseFromString(r.out, "text/html").body.textContent.trim(), v = Number(/^-?\d[\d.]*(?:e[+-]?\d+)?/.exec(said)?.[0]); if (!Number.isFinite(v) || (v && (Math.abs(v) >= 1e6 || Math.abs(v) < 1e-3))) return null;
+  const exact = String(+v.toPrecision(12)), text = exact.replace(/\D/g, "").length > 8 ? String(+v.toPrecision(6)) : exact; return /e/.test(text) ? null : { text, about: text !== exact };
+}
+// Buttons for the units a mistyped one is close to.
+function fixes(host, fix, use) {
+  for (const to of fix?.to || []) { const b = host.createEl("button", { text: `Use ${to}`, cls: "omxp-fix" }); b.addEventListener("mousedown", (e) => e.preventDefault()); b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); use(to); }); }
+}
+// A sheet that could not be calculated, as it is written: its numbers stay in sight, and what is calculated is left out.
+function unworked(host, item, r) {
+  const t = tableOf(item); if (!t) return; const table = host.createEl("table", { cls: "omxp-sheet omxp-unworked" });
+  const head = table.createEl("thead").createEl("tr"); t.names.forEach((n) => head.createEl("th", { text: n })); const body = table.createEl("tbody");
+  for (const l of t.rows) {
+    const tr = body.createEl("tr"), cells = cellsOf(l.text);
+    t.names.forEach((n, k) => { const c = cells[k], calc = c?.text === "*" || c?.text.startsWith("=") || (!c?.text && t.formula(n)), td = tr.createEl("td", { text: calc ? "…" : c?.text ?? "" }); if (calc) td.addClass("omxp-waits"); if (r.fix && item.lines[r.line] === l && c && r.fix.at >= c.from && r.fix.at <= c.to) td.addClass("omxp-culprit"); });
+  }
+}
+// Says what is wrong with a value in a sentence, and leads to it.
+function explain(anchor, r, name, go) {
+  document.querySelectorAll(".omxp-pop").forEach((x) => x.remove());
+  const pop = document.body.createDiv({ cls: "omxp-pop" }); pop.createDiv({ text: r.state === "waits" ? `This needs ${r.why.name || r.why.file}, which has a mistake.` : "This can't be calculated.", cls: "omxp-pop-head" }); pop.createDiv({ text: r.reason || r.text });
+  if (r.why.kind === "file") pop.firstElementChild.setText(`This needs ${r.why.file}.`);
+  const shut = (e) => { if (e && pop.contains(e.target)) return; pop.remove(); document.removeEventListener("pointerdown", shut, true); };
+  if (!r.why.file) { const b = pop.createEl("button", { text: r.state === "waits" ? `Go to ${name}` : "Edit it", cls: "mod-cta" }); b.addEventListener("click", () => { shut(); go(r.why, r.line || 0); }); }
+  const a = anchor.getBoundingClientRect(), w = pop.getBoundingClientRect(); pop.style.left = `${Math.max(8, Math.min(a.left, innerWidth - w.width - 8))}px`; pop.style.top = `${a.bottom + w.height + 12 > innerHeight ? Math.max(8, a.top - w.height - 6) : a.bottom + 6}px`;
+  setTimeout(() => document.addEventListener("pointerdown", shut, true), 0);
+}
+// A value in a sentence. A mistake there is short, so the sentence can still be read, and a tap explains it.
+function inline(el, f, m, go) {
+  const r = m.res(f); show(el, r, briefIn(m)); if (r.state === "ok") { el.onclick = null; return; }
+  const e = f.expr.trim(); el.addClass("omxp-chip"); el.setText(r.state === "waits" ? `⚠ ${r.text}` : `⚠ ${e.length > 24 ? e.slice(0, 23) + "…" : e || "empty"}`);
+  el.onmousedown = (ev) => ev.preventDefault(); // or the tap would also open the expression
+  el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); explain(el, r, r.why.name, go); };
+}
+
 // Draw a whole block. `go(line, character)` opens the source with the cursor on that line of the block.
-function draw(el, m, bi, go) {
-  const b = m.blocks[bi], brief = briefIn(m, b); el.empty(); el.className = "omxp-box"; let t = null;
-  const at = (i, k = 0) => b.lines.indexOf(i.lines[k]);
+// `edit.put(changes, move)` writes changes to the block's lines, each { line, a, z, text }, and `edit.seen(changes)` is the note as it would then be.
+function draw(el, m, bi, go, edit) {
+  const b = m.blocks[bi], brief = briefIn(m, b); el.empty(); el.className = "omxp-box"; el.dataset.omx = bi; let t = null;
+  const edit0 = edit; if (!settings.editInTable) edit = null;
+  const at = (i, k = 0) => b.lines.indexOf(i.lines[k]), values = [], open = new Map(); el.omxOpen = (line, k) => open.get(`${line}:${k}`)?.(); el.omxOrder = open;
   const on = (e, n, ch) => go && e.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); watch(`block tapped, line ${n}`); go(n, ch); });
-  for (const i of b.items) {
-    const r = m.res(i);
+  // While a field is typed in, everything else in the block shows what it would come to.
+  const look = (chs) => { const now = chs ? edit.seen(chs) : m; if (now.blocks[bi]?.items.length !== b.items.length) return; values.forEach(([k, up]) => up(now.res(now.blocks[bi].items[k]))); };
+  const field = (host, key, line, a, z, text, label, cell) => {
+    const f = edit && parse(text, { cell }); if (!f) return false; f.as = text.trim(); const ch = (t) => [{ line, a, z, text: t }];
+    const run = () => f.kind === "yes" ? edit.put(ch(write(f, !f.value))) : openField(host, f, { label, cell, look: (t) => look(t === null ? null : ch(t)), done: (t, move) => edit.put(ch(t), move && { move, line, key }) });
+    open.set(key, run); host.addClass("omxp-can"); host.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); run(); }); return true;
+  };
+  b.items.forEach((i, n) => {
+    const r = m.res(i), use = (to) => edit0.put([{ line: at(i, r.line || 0), a: r.fix.at, z: r.fix.at + r.fix.typed.length, text: to }]);
     if (i.kind === "const") {
       t ||= el.createEl("table", { cls: "omxp" }); const tr = t.createEl("tr"); on(tr, at(i));
-      tr.createEl("td", { text: i.name, cls: "omxp-n" }); show(tr.createEl("td", { cls: "omxp-c" }).createSpan(), r, brief); continue;
+      tr.createEl("td", { text: i.name, cls: "omxp-n" }); const td = tr.createEl("td", { cls: "omxp-c" }), v = td.createSpan(); show(v, r, brief); if (r.fix && edit0) fixes(td, r.fix, use);
+      const c = CONST.exec(i.lines[0].text), a = c[1].length + c[3].length, can = r.state === "ok" && m.input(i) && field(td, `${at(i)}:0`, at(i), a, a + c[4].length, c[4], i.name);
+      if (can && /^(true|false)$/.test(c[4])) { v.empty(); const x = v.createEl("input", { type: "checkbox", attr: { "aria-label": i.name } }); x.checked = c[4] === "true"; x.tabIndex = -1; x.style.pointerEvents = "none"; }
+      values.push([n, (r) => { if (!td.querySelector(".omxp-field") && !v.querySelector("input")) show(v, r, brief); }]); return;
     }
     if (i.kind === "sheet") {
       t = null; const d = el.createDiv({ cls: "omxp-part" }); d.createDiv({ text: i.name, cls: "omxp-n" });
-      const s = d.createDiv(); show(s, r, brief); on(d, at(i, r.line || 0));
-      cellTaps(s, i, (e, l, ch) => on(e, b.lines.indexOf(l), ch));
-      continue;
+      const s = d.createDiv(); if (r.state === "ok") show(s, r, brief); else unworked(s, i, r); on(d, at(i, r.line || 0));
+      if (r.state !== "ok") { const w = d.createDiv(); show(w.createSpan(), r); if (r.fix && edit0) fixes(w, r.fix, use); }
+      cellTaps(s, i, (e, l, ch) => on(e, b.lines.indexOf(l), ch), (e, l, k, c) => { const line = b.lines.indexOf(l), text = l.text.slice(c.from, c.to); return field(e, `${line}:${k}`, line, c.open, c.shut, text, `${bare(cellsOf(tableOf(i).head.text)[k].text)}`, c); });
+      values.push([n, (r) => { // only the cells nobody is typing in
+        const was = [...s.querySelectorAll("tbody td")]; if (r.state !== "ok" || !r.table) { was.forEach((x) => x.dataset.calc && x.setText("…")); return; }
+        const now = [...sheetTable(r.table, brief).querySelectorAll("tbody td")]; if (now.length === was.length) now.forEach((x, k) => { if (!was[k].querySelector(".omxp-field") && was[k].textContent !== x.textContent) was[k].setText(x.textContent); });
+      }]);
+      return;
     }
     if (r.state !== "ok") { t = null; const s = el.createDiv().createSpan(); show(s, r); on(s, at(i)); }
-  }
+  });
   if (!b.items.length) el.createSpan({ text: "Empty Omasheet block", cls: "omxp-waits" });
-  if (go) { const e = el.createEl("button", { cls: "omxp-edit clickable-icon", attr: { "aria-label": "Edit" } }); setIcon(e, "pencil"); on(e, null); on(el, null); }
+  if (go) { const e = el.createEl("button", { cls: "omxp-edit clickable-icon", attr: { "aria-label": "Edit the source" } }); setIcon(e, "pencil"); on(e, null); on(el, null); }
 }
+// The changes of a field, on a note. In a cell the pipes stay in line where there is room.
+function changesIn(b, chs) {
+  return chs.map(({ line, a, z, text }) => {
+    const l = b.lines[line]; if (/^\s*\|/.test(l.text) && l.text[a - 1] === "|") text = (" " + text).padEnd(z - a - 1) + " ";
+    return { from: l.from + a, to: l.from + z, insert: text };
+  });
+}
+const applied = (text, chs) => [...chs].sort((x, y) => y.from - x.from).reduce((t, c) => t.slice(0, c.from) + c.insert + t.slice(c.to), text);
 
 class MoneySettings extends PluginSettingTab {
   constructor(app, plugin) { super(app, plugin); this.plugin = plugin; }
@@ -253,25 +397,29 @@ class MoneySettings extends PluginSettingTab {
       .setName("Brief money")
       .setDesc("Show money as $1.5k, $706k or $1.3M. Turn it off for 706,000.00 USD. The full amount shows while you edit. For one block, write omx full or omx brief after its opening backticks. For one note, set its omx-money property to full or brief.")
       .addToggle((t) => t.setValue(settings.briefMoney).onChange((on) => { settings.briefMoney = on; return this.plugin.changed(); }));
+    new Setting(this.containerEl)
+      .setName("Edit values in the table")
+      .setDesc("Tap a value to change it where it stands. The pencil opens the source. Turn it off to have every tap open the source.")
+      .addToggle((t) => t.setValue(settings.editInTable).onChange((on) => { settings.editInTable = on; return this.plugin.changed(); }));
   }
 }
 
 export default class extends Plugin {
   async onload() {
-    window.OMXP = { log, compute, scan, pretty };
+    window.OMXP = { log, compute, scan, pretty, settings, plugin: this };
     Object.assign(settings, await this.loadData());
     this.addSettingTab(new MoneySettings(this.app, this));
-    await start();
+    await start(); this.watchFiles();
     note(`Obsidian on ${Platform.isIosApp ? "iOS" : Platform.isMobile ? "mobile" : "desktop"}, ${navigator.userAgent}`);
     window.visualViewport && this.registerDomEvent(window.visualViewport, "resize", () => note(`visible height ${Math.round(window.visualViewport.height)}`));
     this.registerDomEvent(document, "focusin", (e) => note(`focus in ${what(e.target)}`));
     this.registerDomEvent(document, "keydown", (e) => {
-      const cm = e.key === "Escape" && !document.querySelector(".suggestion-container") && e.target.closest?.(".cm-content") && EditorView.findFromDOM(e.target);
+      const cm = e.key === "Escape" && !e.target.closest?.(".omxp-field") && !document.querySelector(".suggestion-container") && e.target.closest?.(".cm-content") && EditorView.findFromDOM(e.target);
       if (!cm || !cm.state.field(editorLivePreviewField, false)) return;
       const h = cm.state.selection.main.head, bi = scan(cm.state.doc.toString()).blocks.findIndex((b) => h >= b.inner && h <= b.end); if (bi >= 0) this.done(cm, bi);
     }, true);
     if (Platform.isMobile) this.registerDomEvent(document, "focusout", (e) => {
-      const cm = e.target.closest?.(".cm-content") && EditorView.findFromDOM(e.target); if (!cm) return;
+      const cm = e.target.matches?.(".cm-content") && EditorView.findFromDOM(e.target); if (!cm) return;
       setTimeout(() => { const a = document.activeElement; if (document.visibilityState === "visible" && (!a || a === document.body) && cm.dom.isConnected && cm.state.field(editorLivePreviewField, false)) this.leave(cm); }, 150);
     });
     this.registerDomEvent(document, "focusout", (e) => note(`focus out ${what(e.target)}`));
@@ -286,16 +434,27 @@ export default class extends Plugin {
     this.registerEditorExtension(this.editing());
     this.app.workspace.onLayoutReady(() => this.app.workspace.getLeavesOfType("markdown").forEach((l) => l.rebuildView?.()));
   }
-  onunload() { live.clear(); }
+  onunload() { live.clear(); document.querySelectorAll(".omxp-pop").forEach((x) => x.remove()); }
+  // The .omx files that notes name are read when first asked for, and again when they change.
+  watchFiles() {
+    const find = (name) => this.app.vault.getFileByPath(name) || this.app.metadataCache.getFirstLinkpathDest(name, ""), asked = new Set();
+    const read = async (name) => {
+      const f = find(name), t = f ? await this.app.vault.cachedRead(f) : null; asked.delete(name);
+      if (files.text.get(name) !== t || !files.text.has(name)) { files.text.set(name, t); files.rev++; note(`read a linked file, ${t === null ? "missing" : "found"}`); await this.again(); }
+    };
+    files.ask = (name) => { if (!asked.has(name)) { asked.add(name); this.app.workspace.onLayoutReady(() => read(name)); } };
+    const again = (f) => { if (f.extension === "omx") for (const name of [...files.text.keys()]) read(name); };
+    for (const e of ["modify", "create", "delete", "rename"]) this.registerEvent(this.app.vault.on(e, again));
+  }
   // A setting changed: draw every shown value again, in both views.
-  async changed() {
-    await this.saveData(settings);
+  async changed() { await this.saveData(settings); await this.again(); }
+  async again() {
     for (const path of new Set([...live].map((x) => x.path))) {
       const f = this.app.vault.getFileByPath(path); if (f) this.refresh(path, await this.app.vault.cachedRead(f));
     }
-    this.app.workspace.iterateAllLeaves((l) => l.view instanceof MarkdownView && l.view.editor?.cm?.dispatch({}));
+    this.app.workspace.iterateAllLeaves((l) => l.view instanceof MarkdownView && l.view.editor?.cm?.dispatch({ effects: redraw.of(null) }));
   }
-  refresh(path, text) { const m = model(text); for (const x of live) { if (!x.el.isConnected && x.seen) live.delete(x); else { x.seen ||= x.el.isConnected; if (x.path === path) x.update(m); } } }
+  refresh(path, text, force) { const m = model(text); for (const x of live) { if (!x.el.isConnected && x.seen) live.delete(x); else { x.seen ||= x.el.isConnected; if (x.path === path) x.update(m, force); } } }
 
   // ---------- Reading view ----------
   async reading(el, ctx) {
@@ -307,10 +466,19 @@ export default class extends Plugin {
       const src = code.textContent.replace(/\n$/, ""), same = m.blocks.filter((b) => b.source === src),
         bi = m.blocks.indexOf(same.find((b) => info.text === full && full.slice(0, b.from).split("\n").length - 1 === info.lineStart) || same[0]); if (bi < 0) return;
       const box = createDiv(), path = ctx.sourcePath, go = (n, ch) => this.enter(path, bi, n, ch); el.replaceChildren(box);
-      draw(box, m, bi, go); live.add({ el: box, path, update: (m) => m.blocks[bi] && draw(box, m, bi, go) });
+      let now = m;
+      const edit = {
+        seen: (chs) => model(applied(now.text, changesIn(now.blocks[bi], chs))),
+        put: async (chs) => {
+          const old = now.text, next = applied(old, changesIn(now.blocks[bi], chs)); this.refresh(path, next, true);
+          await this.app.vault.process(file, (t) => { if (t === old) return next; new Notice("The note changed in the meantime, so nothing was written"); return t; });
+        },
+      };
+      const up = (m, force) => { if (!m.blocks[bi] || (!force && box.querySelector(".omxp-field"))) return; now = m; draw(box, m, bi, go, edit); };
+      up(m); live.add({ el: box, path, update: up });
       return;
     }
-    const src = info.text.split("\n").slice(info.lineStart, info.lineEnd + 1).join("\n"), f = scan(src).found;
+    const src = info.text.split("\n").slice(info.lineStart, info.lineEnd + 1).join("\n"), f = m.found.length ? scan(src, true).found : [];
     if (f.length) await this.swap(el, src, f, ctx.sourcePath, m);
   }
   async enter(path, bi, n, ch) {
@@ -318,12 +486,36 @@ export default class extends Plugin {
     if (v.getMode() === "preview") await v.setState({ ...v.getState(), mode: "source", source: false }, { history: false });
     this.into(v.editor.cm, bi, n, ch);
   }
+  // Leads to an item, in a block or in a sentence.
+  async lead(path, item, k) {
+    const v = this.app.workspace.getActiveViewOfType(MarkdownView); if (!v || v.file?.path !== path) return;
+    const m = model(v.editor.getValue()), bi = m.blocks.findIndex((b) => b.items.some((i) => i.name === item.name && i.lines[0].from === item.lines?.[0].from));
+    if (bi >= 0) return this.enter(path, bi, m.blocks[bi].lines.findIndex((l) => l.from === item.lines[k]?.from));
+    if (v.getMode() === "preview") await v.setState({ ...v.getState(), mode: "source", source: false }, { history: false });
+    const cm = v.editor.cm; cm.focus(); cm.dispatch({ selection: { anchor: item.to - 2 }, effects: reveal(item.to - 2) }); cm.focus();
+  }
   into(cm, bi, n, ch) {
     const b = scan(cm.state.doc.toString()).blocks[bi]; if (!b) return;
     const l = b.lines[n ?? -1] || b.items[0]?.lines[0] || b.lines[0];
     const v = /^(\s*const\s+\S+\s*=\s*-?\d[\d_.]*)[\p{L}°%]\S*\s*$/u.exec(l.text); // the number is what is usually changed, so stop before its unit
     const anchor = ch !== undefined ? l.from + ch : v ? l.from + v[1].length : l.to;
     cm.focus(); cm.dispatch({ selection: { anchor }, effects: reveal(anchor) }); cm.focus();
+  }
+  // Fields in a block drawn by the editor. After Enter or Tab the next field opens, by the same steps as in the source.
+  editIn(cm, bi) {
+    const here = () => scan(cm.state.doc.toString()).blocks[bi];
+    return {
+      seen: (chs) => model(applied(cm.state.doc.toString(), changesIn(here(), chs))),
+      put: (chs, on) => {
+        cm.dispatch({ changes: changesIn(here(), chs), userEvent: "input.field" }); if (!on) return;
+        const box = () => [...cm.contentDOM.querySelectorAll(".omxp-box")].find((x) => x.dataset.omx === String(bi)), b = here(), l = b.lines[on.line], c = l.item.kind === "sheet" && cellsOf(l.text)[+on.key.split(":")[1]];
+        if (!c) { const keys = [...(box()?.omxOrder.keys() || [])], k = keys[keys.indexOf(on.key) + on.move]; if (k) box().omxOpen(...k.split(":")); return; }
+        const to = step(b, l.from + c.from, on.move < 0, on.move > 0); if (!to) return;
+        if ([to.changes].flat().filter(Boolean).length) cm.dispatch({ changes: to.changes, userEvent: "input.field" });
+        const lines = here().lines, n = lines.findIndex((l) => to.selection.anchor >= l.from && to.selection.anchor <= l.to), k = n < 0 ? -1 : cellsOf(lines[n].text).findIndex((c) => to.selection.anchor - lines[n].from <= c.shut);
+        if (k >= 0) box()?.omxOpen(n, k);
+      },
+    };
   }
   // Done with the block, not with the note: the cursor moves to the line below and the keyboard stays.
   done(cm, bi) {
@@ -336,8 +528,9 @@ export default class extends Plugin {
     note("keyboard put away, block closed"); cm.dispatch({ selection: { anchor: Math.min(b.to + 1, cm.state.doc.length) } });
   }
 
+  pathOf(cm) { let p; this.app.workspace.iterateAllLeaves((l) => { if (l.view instanceof MarkdownView && l.view.editor?.cm === cm) p = l.view.file?.path; }); return p; }
   value(expr, path, m) {
-    const s = createSpan(), of = (m) => { const f = m.found.find((f) => f.expr === expr); if (f) show(s, m.res(f), briefIn(m)); }; of(m); live.add({ el: s, path, update: of }); return s;
+    const s = createSpan(), of = (m) => { const f = m.found.find((f) => f.expr === expr); if (f) inline(s, f, m, (i, k) => this.lead(path, i, k)); }; of(m); live.add({ el: s, path, update: of }); return s;
   }
   async swap(el, src, mine, path, m) {
     let s = src; for (let i = mine.length - 1; i >= 0; i--) s = s.slice(0, mine[i].from) + `\uE000${i}\uE001` + s.slice(mine[i].to);
@@ -367,6 +560,13 @@ export default class extends Plugin {
   // ---------- Live Preview ----------
   editing() {
     const plugin = this;
+    // A value of a sentence, while it is not being edited.
+    class Said extends WidgetType {
+      constructor(m, f) { super(); this.m = m; this.f = f; const r = m.res(f); this.key = JSON.stringify([r.state, r.text, r.reason, r.table?.outerHTML, briefIn(m), f.expr, r.why && (r.why.from ?? r.why.lines[0]?.from)]); }
+      eq(o) { return o.key === this.key; }
+      toDOM(cm) { const s = createSpan(); inline(s, this.f, this.m, (i, k) => plugin.lead(plugin.pathOf(cm), i, k)); return s; }
+      ignoreEvent(e) { return !!e.target.closest?.(".omxp-chip"); }
+    }
     class Val extends WidgetType {
       constructor(r, side, brief) { super(); this.r = r; this.side = side; this.brief = brief; }
       eq(o) { return o.r.text === this.r.text && o.r.state === this.r.state && o.side === this.side && o.brief === this.brief && JSON.stringify(o.r.fix) === JSON.stringify(this.r.fix) && !o.r.table && !this.r.table; }
@@ -383,11 +583,11 @@ export default class extends Plugin {
       }
       ignoreEvent(e) { return !!e.target.closest?.("button"); }
     }
-    const keyOf = (m, bi) => JSON.stringify([briefIn(m, m.blocks[bi]), m.blocks[bi].source, m.blocks[bi].items.map((i) => { const r = m.res(i); return [r.state, r.text, r.table?.outerHTML]; })]);
+    const keyOf = (m, bi) => JSON.stringify([briefIn(m, m.blocks[bi]), m.blocks[bi].source, m.blocks[bi].items.map((i) => { const r = m.res(i); return [r.state, r.text, r.reason, r.table?.outerHTML]; }), settings.editInTable]);
     class Block extends WidgetType {
       constructor(m, bi) { super(); this.m = m; this.bi = bi; this.key = keyOf(m, bi); }
       eq(o) { return o.key === this.key && o.bi === this.bi; }
-      toDOM(cm) { const el = createDiv(); draw(el, this.m, this.bi, (n, ch) => plugin.into(cm, this.bi, n, ch)); return el; }
+      toDOM(cm) { const el = createDiv(); draw(el, this.m, this.bi, (n, ch) => plugin.into(cm, this.bi, n, ch), plugin.editIn(cm, this.bi)); return el; }
       ignoreEvent() { return true; } // the widget handles its own taps
       get estimatedHeight() { return 34 * this.m.blocks[this.bi].lines.length; }
     }
@@ -416,22 +616,25 @@ export default class extends Plugin {
       updateDOM(el, cm) { this.fill(el, cm); return true; }
       ignoreEvent() { return true; }
     }
+    // A mistake on the line being typed is only told once the typing stops.
+    const typing = StateField.define({ create: () => false, update: (v, tr) => tr.effects.some((e) => e.is(paused)) ? false : tr.docChanged && (tr.isUserEvent("input") || tr.isUserEvent("delete")) && !tr.isUserEvent("input.field") ? true : v });
+    let timer; const wait = EditorView.updateListener.of((u) => { if (u.docChanged && u.state.field(typing)) { clearTimeout(timer); timer = setTimeout(() => u.view.dom.isConnected && u.view.dispatch({ effects: paused.of(null) }), 1200); } });
     const within = (b, p) => p >= b.inner && p <= b.end;
     const editingIn = (st, b) => st.selection.ranges.some((r) => within(b, r.head) || within(b, r.anchor));
     const build = (st) => {
       if (!st.field(editorLivePreviewField, false)) return Decoration.none;
-      const m = model(st.doc.toString()), out = [], inside = (a, b) => st.selection.ranges.some((r) => r.from <= b && r.to >= a), side = true;
+      const m = model(st.doc.toString()), out = [], inside = (a, b) => st.selection.ranges.some((r) => r.from <= b && r.to >= a), side = true, busy = st.field(typing), dots = { state: "waits", text: "…" };
       m.blocks.forEach((b, bi) => {
         if (!editingIn(st, b)) { out.push(Decoration.replace({ widget: new Block(m, bi), block: true }).range(b.from, b.to)); return; }
         out.push(Decoration.replace({ widget: new Top(bi), block: true }).range(b.from, b.inner - 1));
         out.push(Decoration.replace({ widget: new End(m, bi), block: true }).range(b.end + 1, b.to));
         for (const i of b.items) {
           const r = m.res(i), l = i.lines[r.line || 0]; if (r.state === "ok" && (i.kind !== "const" || m.input(i))) continue;
-          const typing = r.state === "bad" && !r.fix && inside(l.from, l.to);
-          out.push(Decoration.widget({ widget: new Val(typing ? { state: "waits", text: "still typing" } : r, side), side: 1 }).range(l.to));
+          const hush = busy && (r.state === "waits" || (r.state === "bad" && !r.fix && inside(l.from, l.to)));
+          out.push(Decoration.widget({ widget: new Val(hush ? dots : r, side), side: 1 }).range(l.to));
         }
       });
-      m.found.forEach((f) => { const on = inside(f.from, f.to), r = m.res(f); out.push(on ? Decoration.widget({ widget: new Val(r.state === "bad" ? { state: "waits", text: "still typing" } : r, true), side: 1 }).range(f.to) : Decoration.replace({ widget: new Val(r, "", briefIn(m)) }).range(f.from, f.to)); });
+      m.found.forEach((f) => { const on = inside(f.from, f.to), r = m.res(f); out.push(on ? Decoration.widget({ widget: new Val(busy && r.state !== "ok" ? dots : r, true), side: 1 }).range(f.to) : Decoration.replace({ widget: new Said(m, f) }).range(f.from, f.to)); });
       return Decoration.set(out, true);
     };
     // Outside source mode the fence lines are hidden, so nothing typed may land on them or break them.
@@ -492,6 +695,6 @@ export default class extends Plugin {
     };
     const keys = Prec.highest(keymap.of([{ key: "Tab", run: tab(false), shift: tab(true) }]));
     const safe = (st) => { try { return build(st); } catch (e) { note("error " + e.stack); console.error("OMXERR", e); return Decoration.none; } };
-    return [guard, plain, keys, StateField.define({ create: safe, update: (_, tr) => safe(tr.state), provide: (f) => EditorView.decorations.from(f) })];
+    return [typing, wait, guard, plain, keys, StateField.define({ create: safe, update: (_, tr) => safe(tr.state), provide: (f) => EditorView.decorations.from(f) })];
   }
 }

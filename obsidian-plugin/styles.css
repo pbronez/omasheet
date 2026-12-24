@@ -35,3 +35,23 @@ button.omxp-done { height: 28px; }
 button.omxp-fix { height: 24px; padding: 0 8px; margin-left: 8px; font-size: 0.95em; vertical-align: baseline; }
 .is-mobile button.omxp-fix { min-height: 34px; padding: 0 12px; }
 .omxp-side.omxp-ok { white-space: nowrap; }
+.omxp-can { cursor: pointer; }
+.omxp-can:hover { background: var(--background-modifier-hover); border-radius: 4px; }
+.omxp-field { display: inline-flex; align-items: center; gap: 6px; }
+.omxp-field input { font-size: 16px; height: 32px; min-width: 4ch; max-width: 60vw; padding: 0 6px; box-sizing: content-box; text-align: inherit; font-variant-numeric: tabular-nums; }
+.omxp-field input.omxp-wrong { border-color: var(--text-error); box-shadow: 0 0 0 1px var(--text-error); }
+.omxp-field button { height: 32px; padding: 0 10px; }
+.is-mobile .omxp-field button { min-width: 44px; min-height: 40px; }
+.is-mobile .omxp-field input { height: 38px; }
+.omxp-field .omxp-unit { white-space: nowrap; }
+.omxp-culprit { color: var(--text-error) !important; text-decoration: underline wavy var(--text-error); }
+.omxp-chip { cursor: pointer; padding: 0 4px; border-radius: 4px; background: var(--background-modifier-error-hover, var(--background-modifier-hover)); color: var(--text-error); white-space: nowrap; font-size: 0.95em; }
+.omxp-chip.omxp-waits { color: var(--text-muted); background: var(--background-modifier-hover); }
+.omxp-pop { position: fixed; z-index: var(--layer-popover); max-width: min(320px, calc(100vw - 16px)); padding: 10px 12px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 8px; box-shadow: var(--shadow-s); font-size: var(--font-ui-small); }
+.omxp-pop-head { font-weight: 600; margin-bottom: 4px; }
+.omxp-pop button { margin-top: 10px; }
+.omxp-box:has(.omxp-field) .omxp-edit { display: none; }
+.is-phone .omxp-box:has(.omxp-field) { padding-right: 12px; }
+.is-phone .omxp-field { flex-wrap: wrap; justify-content: flex-end; max-width: 54vw; }
+.is-phone .omxp-field input { padding: 0 8px; }
+.is-phone .omxp-field button { padding: 0 8px; }

@@ -6,12 +6,15 @@ It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issue
 
 ## What it does
 
-- A block shows its results. Tap one to edit its source, with the cursor in the value or the cell that was tapped.
+- A block shows its results. Tap a value to change it where it stands, with its unit in a picker beside it, and see what follows from it as you type. The pencil opens the source, and so does a tap on anything calculated.
+- The **Edit values in the table** setting is on to start with. Turned off, a tap opens the source with the cursor in the value or the cell that was tapped.
 - Each formula shows its result after an arrow as you type, and the sheets of the block are drawn below it.
-- A mistake stops its own line and what depends on it, and nothing else in the note.
+- A mistake stops its own line and what depends on it, and nothing else in the note. In a sentence it shows as a small mark that explains itself when tapped.
 - A mistyped unit gets a button with the right one: `kwh` offers `kWh`.
 - Enter and Tab move from cell to cell, and add a row after the last one, so the pipes need no typing.
 - `{{ total }}` in a sentence shows the value.
+- `files: [rates.omx]` in a note's properties lets it use the names of that file, and it is calculated again when the file changes.
+- Only a note with an `omx` block, a `files:` property or the property `omx: true` is calculated, so `{{date}}` in a template is left alone.
 - Money is short, `$1.5k`, `$706k` or `$1.3M`, and in full while you edit it. See below.
 
 ## Brief money
@@ -48,10 +51,12 @@ Copy `dist/` into a vault you can afford to lose, as `.obsidian/plugins/omasheet
 - `engine/`: a small crate around `omasheet-md` that renders a note.
 - `src/main.js`: finds the blocks and values of a note, has the engine calculate them, and draws them in both views.
 - `src/money.js`: how an amount of money is shown, with its tests beside it. `src/currencies.js` lists the currencies Omasheet knows.
+- `src/fields.js`: takes a written value apart for editing and writes it back the same way, with its tests beside it.
 - `omasheet-engine` and `omasheet-md` have a `columnar` feature, on by default, that holds everything needing Polars. The plugin turns it off.
 
 ## Not done
 
 - It has been tried on Obsidian 1.15.1 only, on a Mac, an iPhone and Linux.
-- Only the display of money has automated tests.
+- Only the display of money and the reading of fields have automated tests.
+- A linked `.omx` file can be used, but not yet embedded, opened in the app or followed when it is renamed.
 - Footnotes in reading view, and `{{` in LaTeX, do not work yet.
