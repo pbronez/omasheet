@@ -45,7 +45,7 @@ engine  | 3.5e2in^3  | 5.735l·
 tank    | 1.5e1gal   | 56.781l·
 milk    | 1e0qt      | 946.35ml·
 beer    | 1e0pt      | 473.18ml·
-rice    | 2.00cup    | 473.18ml·
+rice    | 2e0cup     | 473.18ml·
 shot    | 1.5e0floz  | 44.360ml·
 spoon   | 2e0tbsp    | 29.574ml·
 dose    | 1e0tsp     | 4.929ml·

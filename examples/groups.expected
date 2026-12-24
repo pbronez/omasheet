@@ -23,10 +23,10 @@ South  |    400
 sheet Takings
 
 Region | Takings
--------|----------
-East   | 717.50USD
-North  | 438.00USD
-South  | 387.00USD
+-------|-----------
+East   | 717.50 USD
+North  | 438.00 USD
+South  | 387.00 USD
 
 sheet Wide
 
@@ -72,8 +72,8 @@ South  |    400
 sheet Leader
 
 Region | Takings
--------|----------
-East   | 717.50USD
+-------|-----------
+East   | 717.50 USD
 
 sheet Star
 
