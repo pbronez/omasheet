@@ -1,6 +1,6 @@
 # Builds, signs and notarizes the Mac app on each push to main, and publishes
-# it as a prerelease. Off until the repository variable MAC_RELEASES is true.
-# See docs/signing.md for the variable and the secrets.
+# it as a prerelease that Homebrew installs. Off until the repository variable
+# MAC_RELEASES is true. See docs/signing.md for the variable and the secrets.
 name: Mac release
 
 on:
@@ -27,19 +27,16 @@ jobs:
         with:
           fetch-depth: 0 # the version counts the commits
 
-      # Homebrew's files are not in the app, so a commit that changed nothing
-      # else is not a new version. No tag means there is nothing to release.
+      # No tag means there is nothing to release.
       - name: Choose the commit and version
         id: plan
         run: |
-          commit=$(git log --first-parent -1 --format=%H -- . ':(exclude)Formula' ':(exclude)Casks')
-          cargo=$(git show "$commit:Cargo.toml" | sed -n '/^\[workspace\.package\]/,/^\[workspace\.dependencies\]/s/^version = "\(.*\)"/\1/p')
-          tag="mac-$cargo.$(git rev-list --count "$commit")"
-          newest=$({ echo "$tag"; git tag --list 'mac-*'; } | sort -V | tail -n 1)
-          if [[ -n $(git tag --list "$tag") || $newest != "$tag" ]]; then
-            echo "$tag is not newer than what is released: nothing to do" | tee -a "$GITHUB_STEP_SUMMARY"
+          next=$(scripts/mac-version)
+          if [[ -z $next ]]; then
+            echo "Nothing new to release" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          read -r commit tag <<< "$next"
           echo "Releasing $commit as $tag" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -135,52 +132,39 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
+  draft:
     needs: [plan, sign]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 15
     permissions:
-      contents: write # makes the release
-      actions: read # looks up the tests
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      COMMIT: ${{ needs.plan.outputs.commit }}
-      TAG: ${{ needs.plan.outputs.tag }}
+      contents: write # makes the draft release
     steps:
-      - name: Wait for the tests to pass
-        run: |
-          while :; do
-            run=$(gh run list --workflow ci.yml --event push --branch main --commit "$COMMIT" --limit 1 \
-              --json status,conclusion,url --jq '.[0] // empty | "\(.status) \(.conclusion) \(.url)"')
-            case $run in
-              "completed success "*) echo "$run"; break ;;
-              "completed "*) echo "::error::The tests did not pass, so this is not released: $run"; exit 1 ;;
-              "") echo "::error::The tests never ran on $COMMIT, so it is not released"; exit 1 ;;
-            esac
-            echo "Waiting: $run"
-            sleep 30
-          done
-
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: signed
+      - run: scripts/mac-draft "$TAG" "$COMMIT" omasheet-macos-arm64.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          TAG: ${{ needs.plan.outputs.tag }}
 
-      # A release made with this token starts no workflow, so package.yml and
-      # release-card.yml leave it alone. As a prerelease it is never "latest",
-      # which is what install.sh fetches.
-      - name: Publish
-        run: |
-          gh release create "$TAG" omasheet-macos-arm64.zip --prerelease --target "$COMMIT" \
-            --title "Mac build ${TAG#mac-}" \
-            --notes "Signed and notarized, for Macs with Apple silicon. Built from $COMMIT."
+  publish:
+    needs: [plan, draft]
+    uses: ./.github/workflows/mac-publish.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+    permissions:
+      contents: write
+      actions: read
 
   # A run cannot start itself again, so when this one published nothing, have
   # the other workflow look at why, and do it if a job never got a Mac. That is
   # not told apart here: `needs` calls such a job "abandoned", which is not in
   # GitHub's documentation.
   again:
-    needs: [plan, build, sign, publish]
+    needs: [plan, build, sign, draft, publish]
     if: always() && needs.plan.outputs.tag && needs.publish.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5

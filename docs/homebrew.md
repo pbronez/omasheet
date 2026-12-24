@@ -1,11 +1,53 @@
 # Installing this fork with Homebrew
 
 This repository is its own Homebrew tap. The Homebrew copy is the one you use;
-a checkout is the one you work on. Homebrew builds from a commit pinned in
-`Formula/omasheet.rb`, never from your checkout, so nothing you do there
-reaches the installed app until it is on `main` and you upgrade.
+a checkout is the one you work on. Nothing you do in the checkout reaches the
+installed app until it is on `main` and you upgrade.
 
-## Install
+There are two ways to install it. Use one, not both:
+
+| | `omasheet-app` (cask) | `omasheet` (formula) |
+| --- | --- | --- |
+| Upgrading | Downloads the finished app | Compiles it on your Mac |
+| Signed and notarized | Yes | No |
+| Qt | Inside the app | Homebrew's |
+| Needs | Apple silicon, and the macOS of the Mac that built the release (15 on GitHub) | macOS |
+
+## Install the app
+
+```sh
+brew tap pbronez/omasheet https://github.com/pbronez/omasheet
+brew install --cask pbronez/omasheet/omasheet-app
+```
+
+That puts Omasheet in Applications and the `omasheet` command on your PATH.
+
+Homebrew loads a cask from someone's own tap only once you trust it. Installing
+it by its full name, as above, trusts this one cask, including later versions of
+it. If Homebrew still refuses to load it, run
+`brew trust --cask pbronez/omasheet/omasheet-app` first.
+
+If you used `install.sh` before, remove what it installed first:
+`/Applications/Omasheet.app` and `/usr/local/bin/omasheet`.
+
+### Moving from the formula
+
+Remove the formula and the link to it first, as both provide the `omasheet`
+command. Your files and settings stay.
+
+```sh
+brew uninstall omasheet
+[ -L /Applications/Omasheet.app ] && rm /Applications/Omasheet.app
+brew update
+brew install --cask pbronez/omasheet/omasheet-app
+brew untrust --formula pbronez/omasheet/omasheet
+```
+
+The app has a different signature and bundle ID, so macOS may ask again for
+permissions you gave the old one. `brew autoremove` lists and removes what only
+the formula needed, such as Qt; `brew autoremove --dry-run` only lists it.
+
+## Build from source instead
 
 ```sh
 brew tap pbronez/omasheet https://github.com/pbronez/omasheet
@@ -13,15 +55,8 @@ brew install pbronez/omasheet/omasheet
 ln -sfn "$(brew --prefix)/opt/omasheet/Omasheet.app" /Applications/Omasheet.app
 ```
 
-It builds from source, against Homebrew's Qt.
-
-Homebrew loads a formula from someone's own tap only once you trust it.
-Installing it by its full name, as above, trusts this one formula, including
-later versions of it. If Homebrew still refuses to load it, run
-`brew trust --formula pbronez/omasheet/omasheet` first.
-
-If you used `install.sh` before, remove what it installed first:
-`/Applications/Omasheet.app` and `/usr/local/bin/omasheet`.
+It builds the commit pinned in `Formula/omasheet.rb`, against Homebrew's Qt.
+Trust works the same way, with `brew trust --formula pbronez/omasheet/omasheet`.
 
 ## Develop
 
@@ -34,22 +69,37 @@ Applications stay the Homebrew ones.
 
 ## Deploy
 
-Push to `main`. The "Homebrew pin" workflow then points the formula at what you
-pushed, in a commit of its own on `main`. When you want it installed:
+Work goes to the `integration` branch, by pull request. That runs the tests and
+nothing else. To put what has gathered there in people's hands, open a pull
+request from `integration` to `main` and merge it with a merge commit, not a
+squash, so that the two branches keep a common history.
+
+Two workflows then each make a commit of their own on `main`:
+
+- **Homebrew pin** points the formula at what you pushed, at once. It does not
+  wait for the tests.
+- **Mac release** builds, signs and notarizes the app, waits for the tests, and
+  points the cask at it. Expect most of an hour, more when GitHub is short of
+  Macs. If any step fails, the cask stays on the version before. See
+  [signing.md](signing.md#signed-releases-from-github) for its settings, or
+  [release from your own Mac](signing.md#releasing-from-your-mac) instead.
+
+When you want it installed:
 
 ```sh
-brew update && brew upgrade omasheet
+brew update && brew upgrade omasheet-app    # or omasheet, for the formula
 ```
 
-Nothing is installed until you run that. As the workflow commits to `main`, run
-`git pull` in your checkout before you next push from it.
+Nothing is installed until you run that. The workflows' commits only touch
+`Formula/` and `Casks/`, so `integration` does not need them. If you change
+those files yourself, merge `main` into `integration` first.
 
 The version is the one in `Cargo.toml` followed by the number of commits, such
-as `0.1.15.721`, so every pin counts as an upgrade. The pin does not wait for
-CI.
+as `0.1.15.721`, so every merge to `main` counts as an upgrade.
 
-To go back, revert the change itself on `main` and upgrade as usual. Reverting
-only the pin does not last, as the push that does so moves it again.
+To go back, revert the change itself, on `integration` and then `main`, and
+upgrade as usual. Reverting only the pin does not last, as the next push moves
+it again.
 
-The workflow runs `scripts/brew-pin`, which can also be run by hand: commit and
-push the `Formula/omasheet.rb` it changes.
+The workflows run `scripts/brew-pin` and `scripts/cask-pin`, which can also be
+run by hand: commit and push the file they change.

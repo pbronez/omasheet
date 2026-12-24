@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Build, sign, notarize and release the app from this Mac, for when GitHub has
+# none free. Does what the "Mac release" workflow does, with your certificate
+# and Apple key instead of its secrets. See docs/signing.md.
+#
+#   macos/release [--no-publish]
+#
+# Takes the tip of main on GitHub, not what is in this checkout, and builds it
+# in a folder of its own. With --no-publish it stops once the app is ready.
+
+set -euo pipefail
+
+fail() { echo "macos/release: $*" >&2; exit 1; }
+
+PUBLISH=true
+case ${1:-} in
+  '') ;;
+  --no-publish) PUBLISH=false ;;
+  *) fail "usage: macos/release [--no-publish]" ;;
+esac
+
+cd "$(dirname "$0")/.."
+
+NOTARY=${OMASHEET_NOTARY_PROFILE:-omasheet}
+BUILD=$HOME/Library/Caches/omasheet-release
+ZIP=$BUILD/macos/dist/signed/omasheet-macos-arm64.zip
+
+# Everything that can be missing, before the long part.
+[[ $(uname -m) == arm64 ]] || fail "releases are for Apple silicon, and this Mac is not"
+xcrun notarytool history --keychain-profile "$NOTARY" >/dev/null \
+  || fail "no working Apple key called $NOTARY in your keychain. Set OMASHEET_NOTARY_PROFILE if it has another name; see docs/signing.md"
+if $PUBLISH; then
+  # In a fork, gh can pick the original repository.
+  GH_REPO=$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
+  export GH_REPO
+  gh auth status >/dev/null || fail "gh is not signed in: gh auth login"
+fi
+
+git fetch --quiet --tags origin main
+TIP=$(git rev-parse FETCH_HEAD)
+NEXT=$(scripts/mac-version "$TIP")
+[[ -n $NEXT ]] || exit 0
+read -r COMMIT TAG <<< "$NEXT"
+echo "Releasing $COMMIT as $TAG"
+
+# Kept between releases, so that only what changed is compiled.
+git worktree prune
+if [[ -e $BUILD/.git ]]; then
+  git -C "$BUILD" checkout --quiet --force --detach "$COMMIT"
+else
+  git worktree add --quiet --detach "$BUILD" "$COMMIT"
+fi
+
+"$BUILD/macos/build"
+"$BUILD/macos/sign"
+"$BUILD/macos/notarize" --keychain-profile "$NOTARY"
+
+if ! $PUBLISH; then
+  echo "Ready, and not published: $ZIP"
+  exit 0
+fi
+
+# GitHub may still be trying to make this version, or one before it.
+gh run list --workflow mac-release.yml --branch main --limit 20 --json databaseId,status,headSha \
+  --jq '.[] | select(.status != "completed") | "\(.databaseId) \(.headSha)"' \
+  | while read -r run sha; do
+      if git merge-base --is-ancestor "$sha" "$TIP" 2>/dev/null; then
+        echo "Stopping GitHub's own try, run $run"
+        gh run cancel "$run" </dev/null || true
+      fi
+    done
+
+scripts/mac-draft "$TAG" "$COMMIT" "$ZIP"
+gh workflow run mac-publish.yml --ref main -f tag="$TAG"
+echo "$TAG is out, and in Homebrew, once its tests have passed: https://github.com/$GH_REPO/actions/workflows/mac-publish.yml"
