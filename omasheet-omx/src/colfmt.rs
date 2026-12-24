@@ -250,11 +250,12 @@ impl QuantityFormat {
                     format!("must be a unit of {}", crate::units::kinds_of(t.dims())),
                 ));
             }
-            if star && !takes_si_prefixes(unit_text) {
+            if star && !takes_si_prefixes(unit_text) && !is_money(unit_text) {
                 return Err(error(
                     at,
                     len,
-                    "`*` is for a metric unit without its prefix, as `*g` for grams".to_string(),
+                    "`*` is for a metric unit without its prefix, as `*g` for grams, or for money, as `*$USD`"
+                        .to_string(),
                 ));
             }
             Some(unit)
@@ -292,6 +293,24 @@ impl QuantityFormat {
                 Some(merged(read, uf))
             }
         };
+        // Money has `*` pick its scale, so it is given no other.
+        if star && let Some(s) = scale {
+            return Err(error(
+                0,
+                unit_part.chars().count().max(1),
+                format!(
+                    "`*` picks the scale of each amount: drop it or `{}`",
+                    s.symbol
+                ),
+            ));
+        }
+        if star && uf.sub.or(number.and_then(|n| n.sub)).is_some() {
+            return Err(error(
+                0,
+                unit_part.chars().count().max(1),
+                "`*` or a hundredth of the unit, `p` or `c`, not both".to_string(),
+            ));
+        }
         let number = if star {
             let mut n = number.unwrap_or_default();
             n.prefixed = true;
@@ -436,6 +455,12 @@ pub fn sub_unit_text(unit: &str, sub: char) -> String {
     }
 }
 
+/// Whether `symbol` is a currency and nothing more, `USD`: not a price for
+/// each of something, `USD.kWh^-1`.
+fn is_money(symbol: &str) -> bool {
+    siquant::Registry::builtin().rate(symbol).is_some()
+}
+
 /// Whether `symbol` is a metric unit as the registry has it, with no prefix
 /// of its own, and takes one: `g` and `m`, not `km` or `in`.
 fn takes_si_prefixes(symbol: &str) -> bool {
@@ -470,7 +495,8 @@ impl QuantityFormat {
             let mut flags = String::new();
             if n.prefixed {
                 flags.push('*');
-            } else if n.sign {
+            }
+            if n.sign {
                 flags.push('$');
                 if n.sign_after {
                     flags.push('>');
@@ -478,7 +504,7 @@ impl QuantityFormat {
                 if let Some(c) = n.sub {
                     flags.push(c);
                 }
-            } else if n.unit_down {
+            } else if n.unit_down && !n.prefixed {
                 flags.push('v');
             }
             if n.gap {
@@ -545,6 +571,7 @@ pub struct SciFormat {
     /// `*` before a quantity's unit, `Length[*m]`: each value is shown with
     /// the prefix that suits it (`2mm`, `1.5km`), in the unit's own row.
     /// It puts the unit down, as `v` does; only a quantity format takes it.
+    /// Money is shortened by it, `Currency[*$USD]`: `$950.25`, `$706k`.
     pub prefixed: bool,
     /// `^`: a quantity's unit written as the parser reads it, `m.s^-1`, where
     /// it is otherwise shown as the SI recommends, `m⋅s⁻¹`.
@@ -1391,5 +1418,23 @@ mod tests {
         // Only a metric unit with no prefix of its own takes it.
         assert!(QuantityFormat::parse("*km", length).is_err());
         assert!(QuantityFormat::parse("*in", length).is_err());
+    }
+
+    #[test]
+    fn a_star_is_taken_by_money_and_picks_its_scale() {
+        let money = QId::from_name("Currency").unwrap();
+        for text in ["*USD", "*$USD", "*$>_JPY", "*$USD; .2f", "*", "*$"] {
+            let f = QuantityFormat::parse(text, money).unwrap();
+            assert!(f.number.unwrap().prefixed, "{text}");
+            assert!(!f.lifts(true), "{text}");
+            assert_eq!(f.to_string(), text);
+        }
+        // The flags are read in any order, and written back in one.
+        let f = QuantityFormat::parse("$*USD", money).unwrap();
+        assert_eq!(f.to_string(), "*$USD");
+        let refused = |text: &str, id| QuantityFormat::parse(text, id).unwrap_err().message;
+        assert!(refused("*$USD; .1f; million", money).contains("picks the scale"));
+        assert!(refused("*$cUSD", money).contains("not both"));
+        assert!(refused("*USD.kWh^-1", QId::ANY).contains("metric unit"));
     }
 }

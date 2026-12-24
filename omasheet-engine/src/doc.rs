@@ -531,9 +531,11 @@ fn unit_shown(value: &Value, format: Option<&Format>, display: &str) -> Option<S
     };
     // `*` picks the prefix for each value, so the unit it ends in, `km` or
     // `mm`, is neither the column's nor the value's: it is what follows the
-    // number.
+    // number. Money's `*` picks a scale instead, `706k USD`, and its unit is
+    // the currency still.
     if let Some(Format::Quantity(f)) = format
         && f.number.is_some_and(|n| n.prefixed)
+        && crate::quantity::currency_code(q).is_none()
         && let Some(at) = shown.rfind(|c: char| c.is_ascii_digit() || c == ')')
     {
         let unit = shown[at + 1..].trim_start();
@@ -1061,6 +1063,7 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
             (unit.to_string(), "code in head, 2 places"),
             (format!("${unit}"), "symbol in each row"),
             (format!("${unit}; '.0f"), "grouped, no places"),
+            (format!("*${unit}"), "short: 950.25, 706k, 1.3M"),
             (format!("$>{unit}"), "symbol after"),
             (format!("{unit}; .4f"), "four places"),
             (format!("v{unit}"), "code in each row"),
@@ -9869,7 +9872,7 @@ mod tests {
             ("Time", "s", Some("*s")),
             ("Time", "min", None),
             ("Temperature", "°C", None),
-            ("Currency", "EUR", None),
+            ("Currency", "EUR", Some("*$EUR")),
         ] {
             let offered = format_suggestions(ty, unit);
             let found = offered.iter().find(|(f, _)| f.starts_with('*'));

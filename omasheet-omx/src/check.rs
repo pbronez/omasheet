@@ -221,10 +221,11 @@ impl Column {
     /// The column's name for a printed table: with its unit after it where
     /// the cells are numbers, `Weight [kg]`.
     pub fn head(&self) -> String {
-        // A column in whichever prefix suits each cell says so: `[*m]`.
+        // A column in whichever prefix suits each cell says so: `[*m]`. Money
+        // by its sign, `*$USD`, says its currency in each cell.
         if let Some(crate::colfmt::Format::Quantity(q)) = self.shown_format().as_deref()
             && let Some(u) = &q.unit
-            && q.number.is_some_and(|n| n.prefixed)
+            && q.number.is_some_and(|n| n.prefixed && !n.sign)
         {
             return format!("{} [*{}]", self.name, head_unit_text(u, q.number));
         }
