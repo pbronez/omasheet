@@ -197,6 +197,20 @@ final class SelfTest {
         await until { disk().contains("after") }
         check("e. saves again after that", disk().contains("after"))
 
+        // A change from outside while the engine is still working out an edit.
+        await pause(2.5)
+        await click("Region", 16)
+        type("mine four")
+        key("\r", 36)
+        await pause(0.1)
+        let clean = !sheet.isDocumentEdited
+        outside(url, "A00005", "THEIRS4")
+        sheet.lookOutside()
+        check("e. asks while an edit is being worked out", clean && sheet.conflict != nil, "nothing unsaved yet \(clean), asks \(sheet.conflict != nil)")
+        press("Keep Mine")
+        await until { disk().contains("mine four") }
+        check("e. Keep Mine waits for that edit", disk().contains("mine four") && !disk().contains("THEIRS4") && sheet.conflict == nil)
+
         // Dark mode, while open.
         NSApp.appearance = NSAppearance(named: .darkAqua)
         await pause(1)
