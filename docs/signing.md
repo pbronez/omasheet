@@ -94,6 +94,9 @@ signed in, this makes the same release on your own Mac:
 macos/release
 ```
 
+It needs Homebrew's Qt (`brew install qt`), which `brew uninstall omasheet` removes if nothing
+else uses it.
+
 It releases the tip of `main` on GitHub, whatever is in your checkout, and builds in
 `~/Library/Caches/omasheet-release`, which you can delete at any time. It stops GitHub's
 own try at that version, uploads the app as a draft, and has the "Mac publish" workflow

@@ -27,6 +27,7 @@ ZIP=$BUILD/macos/dist/signed/omasheet-macos-arm64.zip
 
 # Everything that can be missing, before the long part.
 [[ $(uname -m) == arm64 ]] || fail "releases are for Apple silicon, and this Mac is not"
+command -v macdeployqt >/dev/null || fail "Qt is not installed: brew install qt"
 xcrun notarytool history --keychain-profile "$NOTARY" >/dev/null \
   || fail "no working Apple key called $NOTARY in your keychain. Set OMASHEET_NOTARY_PROFILE if it has another name; see docs/signing.md"
 if $PUBLISH; then
