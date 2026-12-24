@@ -87,7 +87,7 @@
 			SUPPORTS_MACCATALYST = YES;
 			TARGETED_DEVICE_FAMILY = "1,2,6";
 			INFOPLIST_FILE = "Mobile-Info.plist";
-			PRODUCT_BUNDLE_IDENTIFIER = local.omasheet.webgrid;
+			PRODUCT_BUNDLE_IDENTIFIER = local.omasheet.prototype.web;
 			PRODUCT_NAME = "Omasheet Web";
 			PRODUCT_MODULE_NAME = OmasheetMobile;
 			LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
@@ -100,7 +100,7 @@
 			SUPPORTS_MACCATALYST = YES;
 			TARGETED_DEVICE_FAMILY = "1,2,6";
 			INFOPLIST_FILE = "Mobile-Info.plist";
-			PRODUCT_BUNDLE_IDENTIFIER = local.omasheet.webgrid;
+			PRODUCT_BUNDLE_IDENTIFIER = local.omasheet.prototype.web;
 			PRODUCT_NAME = "Omasheet Web";
 			PRODUCT_MODULE_NAME = OmasheetMobile;
 			LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";

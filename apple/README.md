@@ -37,7 +37,7 @@ cd apple/web && npm install
 npm run build         # writes ../WebApp/Shared/grid.html and dist/obsidian
 ```
 
-`grid.html` is kept in Git, so the Swift app builds without Node: run `build-engine.sh`, then open `WebApp/Omasheet.xcodeproj`. Launch with a file's path to open it, and `--bench` to time it.
+`grid.html` is kept in Git, so the Swift app builds without Node: run `build-engine.sh`, then open `WebApp/Omasheet.xcodeproj`. Launch with a file's path to open it, and `--bench` to time it. `time-web-on-ipad.sh` does that on a real iPad or iPhone.
 
 ## Use the engine from Swift
 
