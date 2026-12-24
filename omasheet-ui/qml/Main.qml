@@ -5069,31 +5069,7 @@ ApplicationWindow {
             saveDialog.open();
             return false;
         }
-        if (file.save())
-            return true;
-        // Another program changed the file: what was to follow the save
-        // waits for the answer.
-        if (file.outside.length > 0)
-            outsideDialog.ask();
-        else
-            pendingAction = "";
-        return false;
-    }
-
-    // Do what a save was asked for on the way to, if anything, once the file
-    // is written; if it could not be, stay.
-    function afterSave(saved) {
-        var action = pendingAction;
-        pendingAction = "";
-        if (saved && action.length > 0)
-            run(action);
-    }
-
-    // Show the file as it is on disk, without the changes made here.
-    function reloadFile() {
-        stopEditing();
-        places = ({});
-        file.reload();
+        return file.save();
     }
 
     onClosing: function(close) {
@@ -13068,7 +13044,11 @@ ApplicationWindow {
         defaultSuffix: "omx"
         onAccepted: {
             win.applySource();
-            win.afterSave(file.saveUrl(selectedFile));
+            if (file.saveUrl(selectedFile) && win.pendingAction.length > 0) {
+                var action = win.pendingAction;
+                win.pendingAction = "";
+                win.run(action);
+            }
         }
         onRejected: win.pendingAction = ""
     }
@@ -13582,96 +13562,6 @@ ApplicationWindow {
             win.pendingAction = "";
             close();
             win.run(action);
-        }
-        onRejected: win.pendingAction = ""
-    }
-
-    // The open file is not as it was opened or last saved, so a save wrote
-    // nothing: what to do about it.
-    Dialog {
-        font.pixelSize: win.dialogSize
-        id: outsideDialog
-        anchors.centerIn: parent
-        modal: true
-        // Room for four buttons.
-        width: Math.min(win.width - 40, Math.max(440, footer.implicitWidth))
-        focus: true
-        // Kept from when it was asked: another window on the file may save.
-        property string kind: ""
-        property string note: ""
-        readonly property bool missing: kind === "missing"
-        readonly property bool canReload: kind === "changed"
-        title: missing ? "File not found" : canReload ? "File changed on disk" : "File cannot be read"
-        function ask() {
-            kind = file.outside;
-            note = file.outsideNote.charAt(0).toUpperCase() + file.outsideNote.slice(1);
-            open();
-        }
-        function overwrite() {
-            close();
-            win.afterSave(file.overwrite());
-        }
-        // The file is to be looked at, so a window that was closing stays.
-        function reload() {
-            close();
-            win.pendingAction = "";
-            win.reloadFile();
-        }
-        // The pending action runs when that dialog is accepted.
-        function saveAs() {
-            close();
-            saveDialog.open();
-        }
-        // Each button names its key.
-        footer: Item {
-            implicitWidth: outsideButtons.implicitWidth + 16
-            implicitHeight: outsideButtons.implicitHeight + 16
-            // A row, which closes up where there is no Reload.
-            Row {
-                id: outsideButtons
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
-                Button {
-                    flat: true
-                    highlighted: true
-                    text: "Cancel    C"
-                    onClicked: outsideDialog.reject()
-                }
-                Button {
-                    flat: true
-                    highlighted: true
-                    text: "Save As    A"
-                    onClicked: outsideDialog.saveAs()
-                }
-                Button {
-                    flat: true
-                    highlighted: true
-                    text: "Reload    R"
-                    visible: outsideDialog.canReload
-                    onClicked: outsideDialog.reload()
-                }
-                Button {
-                    flat: true
-                    highlighted: true
-                    text: outsideDialog.missing ? "Save Again    S" : "Overwrite    O"
-                    onClicked: outsideDialog.overwrite()
-                }
-            }
-        }
-        Shortcut { sequence: outsideDialog.missing ? "S" : "O"; enabled: outsideDialog.visible; onActivated: outsideDialog.overwrite() }
-        Shortcut { sequence: "R"; enabled: outsideDialog.visible && outsideDialog.canReload; onActivated: outsideDialog.reload() }
-        Shortcut { sequence: "A"; enabled: outsideDialog.visible; onActivated: outsideDialog.saveAs() }
-        Shortcut { sequence: "C"; enabled: outsideDialog.visible; onActivated: outsideDialog.reject() }
-        Label {
-            width: parent.width
-            text: outsideDialog.note + ". Nothing has been saved."
-                + (outsideDialog.canReload ? "\n\nOverwriting loses the changes on disk. Reloading loses those made here." : "")
-            wrapMode: Text.Wrap
-            font.family: win.font.family
-            font.features: win.font.features
-            font.pixelSize: win.dialogSize
         }
         onRejected: win.pendingAction = ""
     }

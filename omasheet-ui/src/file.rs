@@ -52,12 +52,6 @@ pub mod qobject {
         #[qproperty(QString, theme_error)]
         #[qproperty(QString, theme_warning)]
         #[qproperty(QString, export_warning)]
-        /// Why the last save wrote nothing, where the open file is no longer
-        /// as it was opened or last saved: `changed`, `missing` or
-        /// `unreadable`; empty otherwise.
-        #[qproperty(QString, outside)]
-        /// What `outside` is, in words, for the app to put to the user.
-        #[qproperty(QString, outside_note)]
         #[qproperty(QString, snapshot_path)]
         /// Whether something is being read in the background, for the
         /// spinner in the status bar.
@@ -146,18 +140,9 @@ pub mod qobject {
         fn open_path(self: Pin<&mut File>, path: &QString) -> bool;
         #[qinvokable]
         fn open_url(self: Pin<&mut File>, url: &QUrl) -> bool;
-        /// Save to the current file. False if there is none yet, or on failure,
-        /// or if another program has changed the file: `outside` says so, and
-        /// the app asks whether to `overwrite` or `reload`.
+        /// Save to the current file. False if there is none yet, or on failure.
         #[qinvokable]
         fn save(self: Pin<&mut File>) -> bool;
-        /// Save to the current file, whatever another program did to it.
-        #[qinvokable]
-        fn overwrite(self: Pin<&mut File>) -> bool;
-        /// Read the current file again, dropping the changes made here. False
-        /// if it cannot be read, and then they are kept.
-        #[qinvokable]
-        fn reload(self: Pin<&mut File>) -> bool;
         #[qinvokable]
         fn save_url(self: Pin<&mut File>, url: &QUrl) -> bool;
         /// Write the calculated file as `kind`: a workbook, `xlsx`, or
@@ -758,9 +743,6 @@ pub struct FileRust {
     watching: bool,
     /// What an export would lose, asked before it is written.
     export_warning: QString,
-    /// What another program did to the open file, found by a save.
-    outside: QString,
-    outside_note: QString,
     /// Development aid: where to save a picture of the window, then quit.
     snapshot_path: QString,
     working: bool,
@@ -810,8 +792,6 @@ impl Default for FileRust {
             rates_updating: std::cell::Cell::new(false),
             rates_failed: false,
             export_warning: QString::default(),
-            outside: QString::default(),
-            outside_note: QString::default(),
             can_undo: false,
             can_redo: false,
             dark_mode: theme.dark,
@@ -1191,11 +1171,6 @@ impl qobject::File {
         if matches!(kind.as_str(), "xlsx" | "csv" | "json" | "parquet") {
             return self.import_file(path, &kind);
         }
-        self.read_file(path, "")
-    }
-
-    /// Open the text of the file at `path`, and say `status` of it.
-    fn read_file(mut self: Pin<&mut Self>, path: PathBuf, status: &str) -> bool {
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 {
@@ -1205,7 +1180,7 @@ impl qobject::File {
                 }
                 self.as_mut().set_notes(QString::default());
                 self.as_mut().set_path(Some(path));
-                self.refresh(status);
+                self.refresh("");
                 true
             }
             Err(e) => {
@@ -1224,20 +1199,9 @@ impl qobject::File {
         self.open_file(PathBuf::from(url.to_local_file_or_default().to_string()))
     }
 
-    fn save_file(self: Pin<&mut Self>, path: PathBuf) -> bool {
+    fn save_file(mut self: Pin<&mut Self>, path: PathBuf) -> bool {
         let text = self.rust().doc.text().to_string();
-        let wrote = std::fs::write(&path, &text);
-        self.wrote(path, text, wrote)
-    }
-
-    /// Take `text` as saved at `path`, or say why it is not.
-    fn wrote(
-        mut self: Pin<&mut Self>,
-        path: PathBuf,
-        text: String,
-        wrote: std::io::Result<()>,
-    ) -> bool {
-        match wrote {
+        match std::fs::write(&path, &text) {
             Ok(()) => {
                 self.as_mut().rust_mut().saved = text;
                 let message = format!("Saved {}", path.display());
@@ -1253,41 +1217,9 @@ impl qobject::File {
         }
     }
 
-    fn save(mut self: Pin<&mut Self>) -> bool {
-        self.as_mut().set_outside(QString::default());
-        self.as_mut().set_outside_note(QString::default());
-        let Some(path) = self.rust().path.clone() else {
-            return false;
-        };
-        let text = self.rust().doc.text().to_string();
-        match save_over(&path, &self.rust().saved, &text) {
-            Ok(wrote) => self.wrote(path, text, wrote),
-            Err(outside) => {
-                let note = outside.note(&path);
-                self.as_mut().set_outside_note(QString::from(note.as_str()));
-                self.as_mut()
-                    .set_status(QString::from(&format!("Not saved: {note}")));
-                self.set_outside(QString::from(outside.kind()));
-                false
-            }
-        }
-    }
-
-    fn overwrite(self: Pin<&mut Self>) -> bool {
+    fn save(self: Pin<&mut Self>) -> bool {
         match self.rust().path.clone() {
             Some(path) => self.save_file(path),
-            None => false,
-        }
-    }
-
-    fn reload(self: Pin<&mut Self>) -> bool {
-        // The text it was saved as, whatever its name ends in: not
-        // `open_file`, which would import a `.csv`.
-        match self.rust().path.clone() {
-            Some(path) => {
-                let status = format!("Reloaded {}", path.display());
-                self.read_file(path, &status)
-            }
             None => false,
         }
     }
@@ -2815,53 +2747,6 @@ fn file_name(path: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
-/// What another program did to the open file since it was opened or saved.
-#[derive(Debug, PartialEq)]
-enum Outside {
-    Changed,
-    Missing,
-    /// It is there and cannot be read, for this reason, so nobody knows.
-    Unreadable(String),
-}
-
-impl Outside {
-    fn kind(&self) -> &'static str {
-        match self {
-            Outside::Changed => "changed",
-            Outside::Missing => "missing",
-            Outside::Unreadable(_) => "unreadable",
-        }
-    }
-
-    fn note(&self, path: &std::path::Path) -> String {
-        let name = file_name(path);
-        match self {
-            Outside::Changed => format!("another program has changed {name}"),
-            Outside::Missing => format!("the file {name} has been moved or deleted"),
-            Outside::Unreadable(why) => {
-                format!("the file {name} cannot be read to see if it has changed: {why}")
-            }
-        }
-    }
-}
-
-/// Write `text` to the open file at `path`, unless it no longer holds
-/// `saved`, what it held when last opened or saved. The text is compared and
-/// not the time, which a sync may change alone. A file that already holds
-/// `text` has nothing to lose.
-fn save_over(
-    path: &std::path::Path,
-    saved: &str,
-    text: &str,
-) -> Result<std::io::Result<()>, Outside> {
-    match std::fs::read_to_string(path) {
-        Ok(now) if now == saved || now == text => Ok(std::fs::write(path, text)),
-        Ok(_) => Err(Outside::Changed),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Outside::Missing),
-        Err(e) => Err(Outside::Unreadable(e.to_string())),
-    }
-}
-
 /// `file` as a path from folder `dir`, climbing with `..` where it must.
 fn relative_path(file: &std::path::Path, dir: &std::path::Path) -> PathBuf {
     let file: Vec<_> = file.components().collect();
@@ -3077,63 +2962,5 @@ mod unit_order_tests {
         let hint = |s: &str| radiation.iter().find(|(u, _)| u == s).unwrap().1.clone();
         assert_eq!(hint("Ci"), "Radioactivity (curie)");
         assert_eq!(hint("Gy"), "Dose (gray)");
-    }
-}
-
-#[cfg(test)]
-mod save_tests {
-    use super::{Outside, save_over};
-    use std::path::PathBuf;
-
-    /// A file of this test's own, holding `text`.
-    fn file(name: &str, text: &str) -> PathBuf {
-        let name = format!("omasheet-save-{name}-{}.omx", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        std::fs::write(&path, text).unwrap();
-        path
-    }
-
-    #[test]
-    fn a_save_leaves_what_another_program_wrote() {
-        let path = file("changed", "x := 1\n");
-        let opened = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, "x := 2\n").unwrap();
-        let saved = save_over(&path, &opened, "x := 3\n");
-        let on_disk = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
-        assert_eq!(on_disk, "x := 2\n");
-        assert_eq!(saved.unwrap_err(), Outside::Changed);
-    }
-
-    #[test]
-    fn a_save_writes_a_file_nobody_changed() {
-        let path = file("same", "x := 1\n");
-        // Written again as it was: another time, the same text.
-        std::fs::write(&path, "x := 1\n").unwrap();
-        save_over(&path, "x := 1\n", "x := 3\n").unwrap().unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "x := 3\n");
-        // Already what is being saved, by another's hand.
-        save_over(&path, "x := 1\n", "x := 3\n").unwrap().unwrap();
-        std::fs::remove_file(&path).unwrap();
-    }
-
-    #[test]
-    fn a_save_does_not_bring_back_a_deleted_file() {
-        let path = file("deleted", "x := 1\n");
-        std::fs::remove_file(&path).unwrap();
-        let saved = save_over(&path, "x := 1\n", "x := 3\n");
-        assert_eq!(saved.unwrap_err(), Outside::Missing);
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn a_save_leaves_a_file_it_cannot_read() {
-        let path = file("unreadable", "");
-        std::fs::write(&path, b"\xff\xfe").unwrap();
-        let saved = save_over(&path, "x := 1\n", "x := 3\n");
-        let on_disk = std::fs::read(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
-        assert!(matches!(saved.unwrap_err(), Outside::Unreadable(_)));
-        assert_eq!(on_disk, b"\xff\xfe");
     }
 }
