@@ -1112,7 +1112,7 @@ fn cursor_form(e: &Expr) -> Option<Option<(bool, &Expr)>> {
     }
 }
 
-pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
+fn edit_distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for i in 1..=a.len() {
@@ -5802,7 +5802,7 @@ impl<'a> Checker<'a> {
                     && let Err(e) = siquant::Unit::parse(text, siquant::Scope::Any)
                 {
                     let said = format!("`{text}` is not a unit: {e}");
-                    match crate::units::did_you_mean(text) {
+                    match crate::units::did_you_mean(text, false) {
                         Some(help) => self.err_help(args[1].span, said, help),
                         None => self.err(args[1].span, said),
                     }

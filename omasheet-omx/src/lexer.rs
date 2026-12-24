@@ -321,7 +321,7 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
                     return Diagnostic::new(span(s, e), msg);
                 }
                 // A slip in the unit is the unit's error: the number is sound.
-                match units::did_you_mean(unit) {
+                match units::did_you_mean(unit, true) {
                     Some(help) if units => {
                         Diagnostic::new(span(e - unit.len(), e), format!("`{unit}` is not a unit"))
                             .with_help(help)
