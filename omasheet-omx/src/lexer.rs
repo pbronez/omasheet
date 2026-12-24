@@ -315,8 +315,7 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
         }
         if c.is_ascii_digit() {
             let (tok, end) = number(text, i, units).map_err(|(msg, s, e)| {
-                let unit = text[s..e]
-                    .trim_start_matches(|ch: char| ch.is_ascii_digit() || "._".contains(ch));
+                let unit = after_number(&text[s..e]);
                 if !unit.chars().any(|ch| ch.is_ascii_alphabetic()) {
                     return Diagnostic::new(span(s, e), msg);
                 }
@@ -782,6 +781,25 @@ fn iso_duration(text: &str, i: usize) -> Option<Result<(Tok, usize), NumErr>> {
         Err(NotDuration::Says(msg)) => Some(Err((msg, i, end))),
         Err(NotDuration::Shape) => None,
     }
+}
+
+/// What is left of `text` past the number it starts with, `kwh` of `1250kwh`,
+/// `5e3kwh` and `10.5(3)kwh`.
+pub(crate) fn after_number(text: &str) -> &str {
+    let digits = |s: &str| s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let mut rest = text.trim_start_matches(|c: char| c.is_ascii_digit() || "._".contains(c));
+    if let Some(inner) = rest.strip_prefix('(')
+        && let Some(after) = inner[digits(inner)..].strip_prefix(')')
+    {
+        rest = after;
+    }
+    if let Some(power) = rest.strip_prefix(['e', 'E']) {
+        let power = power.strip_prefix(['+', '-']).unwrap_or(power);
+        if digits(power) > 0 {
+            rest = &power[digits(power)..];
+        }
+    }
+    rest
 }
 
 /// Lex a number, date, time or date-time starting at `i`. Returns the token and its
@@ -1632,6 +1650,11 @@ mod tests {
         assert_eq!(d.message, "`kwh` is not a unit");
         assert_eq!((d.span.start, d.span.end), (4, 7));
         assert_eq!(d.help.as_deref(), Some("did you mean `kWh`?"));
+        for (typed, at) in [("5e3kwh", 3), ("1.5e-3kwh", 6), ("10.5(3)kwh", 7)] {
+            let d = lex_with(typed, 0, 0, true).unwrap_err();
+            assert_eq!(d.help.as_deref(), Some("did you mean `kWh`?"), "{typed}");
+            assert_eq!(d.span.start, at, "{typed}");
+        }
         // Nothing is close to this, so the number is still what is wrong.
         let d = lex_with("5xyzzy", 0, 0, true).unwrap_err();
         assert_eq!(d.message, "`5xyzzy` is not a number");

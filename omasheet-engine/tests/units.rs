@@ -1015,3 +1015,37 @@ fn a_ratio_is_a_level_and_back() {
     assert!(fails("5m.dB()").contains("needs a ratio"));
     assert!(fails("10.dB('volts')").contains("'power' or 'amplitude'"));
 }
+
+#[test]
+fn a_slip_in_the_unit_of_a_cell_is_named() {
+    // In a column of a type, the cell itself is the error.
+    let help = |text: &str| {
+        let (_, diags) = omasheet_engine::omx::compile(text, 0);
+        diags
+            .iter()
+            .filter_map(|d| d.help.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let said = help("sheet S\n\nLoad : Power[kW]\n\n| Load |\n| --- |\n| 5kw |\n");
+    assert!(said.contains("did you mean `kW`"), "{said}");
+    let said = help("sheet S\n\nCost : Currency[USD]\n\n| Cost |\n| --- |\n| 6usd |\n");
+    assert!(said.contains("did you mean `USD`"), "{said}");
+    // With no type, `6kwh` is text, and the formula that reads it says why
+    // it cannot.
+    let said =
+        help("sheet S\n\n| Used | Twice |\n| --- | --- |\n| 6kwh | * |\n\nTwice := Used * 2\n");
+    assert!(said.contains("did you mean `kWh`"), "{said}");
+    // Beside cells that are right, it is found when the values are.
+    let out = view(
+        "test.omx",
+        "sheet S\n\n| Used | Twice |\n| --- | --- |\n| 5kWh | * |\n| 6kwh | * |\n\nTwice := Used * 2\n",
+    );
+    let e = out.errors.join("\n");
+    assert!(e.contains("did you mean `kWh`"), "{e}");
+    // Text that is no slip is left alone.
+    let said = help(
+        "sheet S\n\n| Used | Twice |\n| --- | --- |\n| 6 of them | * |\n\nTwice := Used * 2\n",
+    );
+    assert!(!said.contains("did you mean"), "{said}");
+}

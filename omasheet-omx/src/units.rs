@@ -368,6 +368,24 @@ pub fn power(base: u8, exp: i16) -> f64 {
     }
 }
 
+/// The help for a cell that is text only because of a slip in its unit,
+/// `6kwh`: `` `kwh` is not a unit: did you mean `kWh`? ``. `None` for a cell
+/// that is not a number and a word close to a unit.
+pub fn mistyped(cell: &str) -> Option<String> {
+    let number = cell.strip_prefix(['-', '+']).unwrap_or(cell);
+    if !number.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let unit = crate::lexer::after_number(number).trim_start();
+    if unit.contains(char::is_whitespace) {
+        return None;
+    }
+    let help = did_you_mean(unit, false)?;
+    Some(format!(
+        "`{unit}` in the cell `{cell}` is not a unit: {help}"
+    ))
+}
+
 /// The help for `text`, which was meant for a unit and is not one: the units
 /// it is close to, `did you mean `kWh`?`, or `None` where nothing is. Straight
 /// after a number a scale may be meant too, `5M.` or `5million`.
