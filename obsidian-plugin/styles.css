@@ -66,3 +66,5 @@ button.omxp-fix { height: 24px; padding: 0 8px; margin-left: 8px; font-size: 0.9
 .is-phone .omxp-open { background: var(--background-modifier-hover); border-radius: 4px; }
 .omxp-found { display: flex; justify-content: space-between; gap: 12px; }
 .omxp-pop code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What a `=note` says. */
+.omxp-note { color: var(--text-muted); font-size: var(--font-ui-small); white-space: pre-line; margin: 2px 0; }

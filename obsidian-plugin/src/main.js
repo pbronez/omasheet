@@ -101,11 +101,21 @@ function rubOut(b, from, to) {
 // ---------- reading a note ----------
 const NAME = "[\\p{L}_][\\p{L}\\p{N}_]*";
 const CONST = new RegExp(`^(\\s*const\\s+(${NAME})\\s*=)(\\s*)(.*?)(\\s*)$`, "u");
-const PART = new RegExp(`^(sheet|plot)\\s+(${NAME})`, "u"), FN = new RegExp(`^fn\\s+(${NAME})`, "u"), TOP = /^(sheet|plot|const|consts|fn|zone|files)\b/;
+const PART = new RegExp(`^=(sheet|plot)(?:\\s+|\\s*\\[)(${NAME})`, "u"), END = /^=end\s+(sheet|plot|note)\s*$/, FN = new RegExp(`^fn\\s+(${NAME})`, "u"), TOP = /^(=(sheet|plot|view)\b|(const|consts|fn|zone|files)\b)/;
+// `=note[Order.Price] Before tax` on one line, or `=note` alone, with its text on the lines down to `=end note`.
+const NOTE = /^=note(?:\[(.*?)\](?=\s|$)|(?=\s|$))\s*(.*)$/;
 // A block is a list of items: named values, sheets, and single lines the engine has to judge for itself.
 function itemsOf(lines) {
-  const out = []; let part = null;
+  const out = []; let part = null, note = null; // the sheet or plot, and the note, that has no `=end` yet
   for (const l of lines) {
+    const end = END.exec(l.text)?.[1];
+    if (note) { note.lines.push(l); l.item = note; if (end === "note") note = null; else note.text += l.text + "\n"; continue; }
+    if (part && end === part.kind) { part.lines.push(l); l.item = part; part = null; continue; }
+    const said = NOTE.exec(l.text);
+    if (said) { // its target is all it depends on, and a note inside a sheet does not end it
+      const n = { kind: "note", target: said[1]?.replace(/\s/g, ""), expr: said[1] ?? "", text: said[2], lines: [l] };
+      out.push(n); l.item = n; if (!said[2]) note = n; continue;
+    }
     const p = PART.exec(l.text);
     if (p) { part = { kind: p[1], name: p[2], lines: [l] }; out.push(part); l.item = part; continue; }
     if (part && !TOP.test(l.text)) { part.lines.push(l); l.item = part; continue; }
@@ -114,7 +124,7 @@ function itemsOf(lines) {
     const c = CONST.exec(l.text), f = FN.exec(l.text);
     l.item = c ? { kind: "const", name: c[2], expr: c[4], lines: [l] } : { kind: "line", name: f?.[1], lines: [l] }; out.push(l.item);
   }
-  for (const i of out) i.expr ??= i.lines.map((l) => l.text).join("\n").slice(i.lines[0].text.match(/^\w+\s+\S+/)?.[0].length ?? 0);
+  for (const i of out) i.expr ??= i.lines.map((l) => l.text).join("\n").slice(i.lines[0].text.match(/^=?\w+(?:\s+\S+|\s*\[[^\]]*\])/)?.[0].length ?? 0);
   return out;
 }
 function scan(text, part) {
@@ -156,7 +166,7 @@ function compute(text) {
   // What is wrong with an item by itself: a bracket left open would otherwise swallow the lines after it.
   const alone = (i) => { const r = calc(i.kind === "inline" ? `{{ ${i.expr.replace(/\n/g, " ")} }}` : ["```omx", ...i.lines.map((l) => l.text), "```"].join("\n")); return r.ok ? null : /error: ([^\n]*)/.exec(r.out)?.[1]; };
   const open = (i) => { const t = i.expr.replace(/'[^']*'/g, ""); return [["(", ")"], ["[", "]"], ["{", "}"]].some(([a, z]) => t.split(a).length !== t.split(z).length); };
-  for (const i of items) if (!bad.has(i) && i.kind !== "sheet" && i.kind !== "plot" && open(i)) { const text = alone(i); if (text) bad.set(i, { text, line: 0 }); }
+  for (const i of items) if (!bad.has(i) && !["sheet", "plot", "note"].includes(i.kind) && open(i)) { const text = alone(i); if (text) bad.set(i, { text, line: 0 }); }
   const spread = () => { for (let again = true; again;) { again = false; for (const i of items) if (!bad.has(i)) { const why = [...bad.keys()].find((b) => b.name && uses(i.expr, b.name)); if (why) { bad.set(i, { waits: why }); again = true; } } } };
   const vals = new Map();
   for (let turn = 0; turn < 12; turn++) {
@@ -165,8 +175,9 @@ function compute(text) {
     const put = (i) => { i.lines.forEach((l, k) => { owner[doc.length + 1] = [i, k]; doc.push(l.text); }); };
     good.filter((i) => i.kind === "const" || i.kind === "line").forEach(put);
     good.filter((i) => i.kind === "sheet" || i.kind === "plot").forEach((i) => { doc.push(""); put(i); });
+    good.filter((i) => i.kind === "note").forEach((i) => { doc.push(""); put(i); });
     doc.push("```", "");
-    good.forEach((i, k) => { if (i.kind === "line" || i.kind === "plot") return; const e = i.name || i.expr.replace(/\n/g, " "); doc.push(`@${k}@`, ""); owner[doc.length + 1] = [i, 0]; doc.push(`{{ ${e} }}`, "", `@E${k}@`, ""); });
+    good.forEach((i, k) => { if (["line", "plot", "note"].includes(i.kind)) return; const e = i.name || i.expr.replace(/\n/g, " "); doc.push(`@${k}@`, ""); owner[doc.length + 1] = [i, 0]; doc.push(`{{ ${e} }}`, "", `@E${k}@`, ""); });
     const r = calc(doc.join("\n"));
     if (r.ok) {
       const kids = [...new DOMParser().parseFromString(r.out, "text/html").body.children], at = new Map(kids.map((e, n) => [e.textContent.trim(), n]));
@@ -353,6 +364,13 @@ function unworked(host, item, r) {
     t.names.forEach((n, k) => { const c = cells[k], calc = c?.text === "*" || c?.text.startsWith("=") || (!c?.text && t.formula(n)), td = tr.createEl("td", { text: calc ? "…" : c?.text ?? "" }); if (calc) td.addClass("omxp-waits"); if (r.fix && item.lines[r.line] === l && c && r.fix.at >= c.from && r.fix.at <= c.to) td.addClass("omxp-culprit"); });
   }
 }
+// What the notes of a block say of a sheet: of the sheet itself, over its table, or of a column, a row or a cell, under it.
+function notesOf(host, b, m, name, whole) {
+  for (const n of b.items) {
+    if (n.kind !== "note" || !n.target || m.res(n).state !== "ok" || (whole ? n.target !== name : !n.target.startsWith(name + ".") && !n.target.startsWith(name + "["))) continue;
+    const el = host.createDiv({ cls: "omxp-note" }); if (!whole) el.createSpan({ text: n.target.slice(name.length).replace(/^\./, "") + ": ", cls: "omxp-n" }); el.appendText(n.text.trim());
+  }
+}
 // A note beside a value, with a button that leads somewhere.
 function pop(anchor, head, text, label, run, code) {
   document.querySelectorAll(".omxp-pop").forEach((x) => x.remove());
@@ -417,6 +435,7 @@ function draw(el, m, bi, go, edit) {
     }
     if (i.kind === "sheet") {
       t = null; const d = el.createDiv({ cls: "omxp-part" }); d.createDiv({ text: i.name, cls: "omxp-n" });
+      notesOf(d, b, m, i.name, true);
       const s = d.createDiv(); if (r.state === "ok") show(s, r, brief); else unworked(s, i, r); on(d, at(i, r.line || 0));
       if (r.state !== "ok") { const w = d.createDiv(), x = w.createSpan(); show(x, r); mistaken(x, r); if (r.fix && edit0) fixes(w, r.fix, use); }
       const table = tableOf(i), near = (l, k) => { const n = table.rows.indexOf(l), t = (r) => cellsOf(r.text)[k]?.text ?? ""; return [...table.rows.slice(0, n).reverse(), ...table.rows.slice(n + 1)].map(t); };
@@ -429,8 +448,10 @@ function draw(el, m, bi, go, edit) {
         const was = [...s.querySelectorAll("tbody tr:not(.omxp-bar) > td")]; if (r.state !== "ok" || !r.table) { was.forEach((x) => x.dataset.calc && x.setText("…")); return; }
         const now = [...sheetTable(r.table, brief).querySelectorAll("tbody td")]; if (now.length === was.length) now.forEach((x, k) => { if (!was[k].querySelector(".omxp-field") && was[k].textContent !== x.textContent) was[k].setText(x.textContent); });
       }]);
+      notesOf(d, b, m, i.name, false);
       return;
     }
+    if (i.kind === "note" && r.state === "ok") { if (i.target === undefined) { t = null; el.createDiv({ text: i.text.trim(), cls: "omxp-note" }); } return; }
     if (r.state !== "ok") { t = null; const s = el.createDiv().createSpan(); show(s, r); on(s, at(i)); mistaken(s, r); }
   });
   if (!b.items.length) el.createSpan({ text: "Empty Omasheet block", cls: "omxp-waits" });
