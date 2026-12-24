@@ -4,13 +4,13 @@
 	classes = {};
 	objectVersion = 77;
 	objects = {
-		A00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2720; }; buildConfigurationList = A00000000000000000000002; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A00000000000000000000003; packageReferences = (A00000000000000000000004); preferredProjectObjectVersion = 77; productRefGroup = A00000000000000000000008; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000010, A00000000000000000000020); };
-		A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000005, A00000000000000000000006, A00000000000000000000007, A0000000000000000000000B, A0000000000000000000000C, A00000000000000000000008); sourceTree = "<group>"; };
+		A00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2720; }; buildConfigurationList = A00000000000000000000002; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A00000000000000000000003; packageReferences = (A00000000000000000000004); preferredProjectObjectVersion = 77; productRefGroup = A00000000000000000000008; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000010, A00000000000000000000020, A00000000000000000000030); };
+		A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000005, A00000000000000000000006, A00000000000000000000007, A0000000000000000000000D, A0000000000000000000000B, A0000000000000000000000C, A00000000000000000000008); sourceTree = "<group>"; };
 		A00000000000000000000004 = {isa = XCLocalSwiftPackageReference; relativePath = ../OmasheetKit; };
 		A00000000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = Mac; sourceTree = "<group>"; };
 		A00000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = Mobile; sourceTree = "<group>"; };
 		A00000000000000000000007 = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
-		A00000000000000000000008 = {isa = PBXGroup; children = (A00000000000000000000009, A0000000000000000000000A); name = Products; sourceTree = "<group>"; };
+		A00000000000000000000008 = {isa = PBXGroup; children = (A00000000000000000000009, A0000000000000000000000A, A0000000000000000000000E); name = Products; sourceTree = "<group>"; };
 		A00000000000000000000009 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Omasheet Native.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A0000000000000000000000A = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Omasheet Native.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A0000000000000000000000B = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Mac-Info.plist"; sourceTree = "<group>"; };
@@ -31,6 +31,30 @@
 		A00000000000000000000025 = {isa = XCSwiftPackageProductDependency; productName = OmasheetGrid; };
 		A00000000000000000000026 = {isa = PBXBuildFile; productRef = A00000000000000000000024; };
 		A00000000000000000000027 = {isa = PBXBuildFile; productRef = A00000000000000000000025; };
+		A0000000000000000000000D = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+		A0000000000000000000000E = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OmasheetTask.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000030 /* OmasheetTask */ = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000033; buildPhases = (A00000000000000000000069, A00000000000000000000070, A00000000000000000000071); buildRules = (); dependencies = (A00000000000000000000072); fileSystemSynchronizedGroups = (A0000000000000000000000D); name = OmasheetTask; productName = OmasheetTask; productReference = A0000000000000000000000E; productType = "com.apple.product-type.bundle.ui-testing"; };
+		A00000000000000000000069 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000070 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000071 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000072 = {isa = PBXTargetDependency; target = A00000000000000000000020; targetProxy = A00000000000000000000073; };
+		A00000000000000000000073 = {isa = PBXContainerItemProxy; containerPortal = A00000000000000000000001; proxyType = 1; remoteGlobalIDString = A00000000000000000000020; remoteInfo = OmasheetMobile; };
+		A00000000000000000000046 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+			SDKROOT = iphoneos;
+			SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			TARGETED_DEVICE_FAMILY = "1,2";
+			PRODUCT_BUNDLE_IDENTIFIER = local.omasheet.prototype.task;
+			PRODUCT_NAME = OmasheetTask;
+			TEST_TARGET_NAME = OmasheetMobile;
+		}; name = Debug; };
+		A00000000000000000000047 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
+			SDKROOT = iphoneos;
+			SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			TARGETED_DEVICE_FAMILY = "1,2";
+			PRODUCT_BUNDLE_IDENTIFIER = local.omasheet.prototype.task;
+			PRODUCT_NAME = OmasheetTask;
+			TEST_TARGET_NAME = OmasheetMobile;
+		}; name = Release; };
 		A00000000000000000000040 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
 			ALWAYS_SEARCH_USER_PATHS = NO;
 			CLANG_ENABLE_OBJC_ARC = YES;
@@ -114,6 +138,7 @@
 		A00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000040, A00000000000000000000041); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A00000000000000000000031 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000042, A00000000000000000000043); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A00000000000000000000032 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000044, A00000000000000000000045); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A00000000000000000000033 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000046, A00000000000000000000047); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 	};
 	rootObject = A00000000000000000000001;
 }

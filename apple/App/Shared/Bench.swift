@@ -52,7 +52,7 @@ final class Bench: NSObject {
                 link = host.displayLink(target: self, selector: #selector(tick))
                 #else
                 link = CADisplayLink(target: self, selector: #selector(tick))
-                let most = Float((host.window?.screen ?? .main).maximumFramesPerSecond)
+                let most = Float(host.window?.windowScene?.screen.maximumFramesPerSecond ?? 60)
                 link?.preferredFrameRateRange = .init(minimum: min(60, most), maximum: most, preferred: most)
                 #endif
                 link?.add(to: .main, forMode: .common)

@@ -11,8 +11,19 @@ device=$1 team=$2 build=${3:-$(mktemp -d)}
 here=$(cd "$(dirname "$0")" && pwd)
 app=local.omasheet.prototype
 
+# Xcode registers a device only when it is the destination, by its hardware id.
+xcrun devicectl list devices --json-output "$build/devices.json" > /dev/null
+udid=$(python3 - "$build/devices.json" "$device" <<'EOF'
+import json, sys
+for d in json.load(open(sys.argv[1]))["result"]["devices"]:
+    udid = d["hardwareProperties"].get("udid")
+    if sys.argv[2] in (d["identifier"], udid, d["deviceProperties"].get("name")):
+        print(udid)
+EOF
+)
+
 xcodebuild -project "$here/App/Omasheet.xcodeproj" -scheme OmasheetMobile -configuration Release \
-    -destination 'generic/platform=iOS' -derivedDataPath "$build" \
+    -destination "id=$udid" -derivedDataPath "$build" \
     DEVELOPMENT_TEAM="$team" -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet build
 xcrun devicectl device install app --device "$device" "$build/Build/Products/Release-iphoneos/Omasheet Native.app"
 
