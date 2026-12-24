@@ -16,6 +16,8 @@ Build the engine as below, then open `apple/App/Omasheet.xcodeproj`.
 - **Mac:** scheme `OmasheetMac`.
 - **iPad, iPhone, or the iPad app on the Mac:** scheme `OmasheetMobile`. For a real device, choose your team under Signing & Capabilities, and use the Release configuration to time it.
 
+`apple/time-on-ipad.sh <device> <team id>` builds and installs the app on a connected iPad or iPhone, and times it.
+
 View > Time Scrolling and Edits measures the open file, on an iPad with a keyboard too. As launch arguments, a path to an `.omx` file opens it, `--plots` shows the plots, and `--bench` runs the timings. `python3 apple/make-test-file.py big.omx` makes the 20,000-row file used for the timings. On the Mac, `--self-test <folder>` does the task from the issue on that file by sending events to its own window, and changes the file, so give it a copy.
 
 ## Use the engine from Swift

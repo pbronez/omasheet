@@ -282,12 +282,14 @@ final class SheetViewController: UIViewController, UITextFieldDelegate {
         guard let model else { return }
         let bench = Bench()
         self.bench = bench
+        UIApplication.shared.isIdleTimerDisabled = true
         Task {
             let result = await bench.run(model, in: grid) { [grid] fraction in
                 let height = max(0, grid.contentSize.height - grid.bounds.height)
                 grid.contentOffset = .init(x: 0, y: (height * fraction).rounded())
                 grid.layoutIfNeeded()
             }
+            UIApplication.shared.isIdleTimerDisabled = false
             let alert = UIAlertController(title: "Timings", message: result, preferredStyle: .alert)
             alert.addAction(.init(title: "Copy", style: .default) { _ in UIPasteboard.general.string = result })
             alert.addAction(.init(title: "Done", style: .cancel))

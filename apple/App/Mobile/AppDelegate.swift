@@ -29,8 +29,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let url = options.urlContexts.first?.url {
             browser.open(url)
         } else if let path = CommandLine.arguments.first(where: { $0.hasSuffix(".omx") }) {
-            // For testing in the simulator.
-            browser.open(URL(filePath: path))
+            // For testing. A path that isn't absolute is in the app's own folder,
+            // whose place on a real device isn't known beforehand.
+            browser.open(path.hasPrefix("/") ? URL(filePath: path) : URL.homeDirectory.appending(path: path))
         }
     }
 

@@ -27,6 +27,8 @@ final class Bench: NSObject {
 
     /// `scroll` puts the grid at a fraction of its height, and draws it.
     func run(_ model: SheetModel, in host: Host, scroll: @escaping (CGFloat) -> Void) async -> String {
+        let file = FileManager.default.temporaryDirectory.appending(path: "bench.json")
+        try? FileManager.default.removeItem(at: file)
         var result: [String: Any] = ["rows": model.layout.rows, "columns": model.layout.columns]
         // 8 seconds: a slow scroll, then one that crosses the whole sheet.
         for (name, distance) in [("slow", 0.04), ("fast", 1.0)] {
@@ -50,6 +52,8 @@ final class Bench: NSObject {
                 link = host.displayLink(target: self, selector: #selector(tick))
                 #else
                 link = CADisplayLink(target: self, selector: #selector(tick))
+                let most = Float((host.window?.screen ?? .main).maximumFramesPerSecond)
+                link?.preferredFrameRateRange = .init(minimum: min(60, most), maximum: most, preferred: most)
                 #endif
                 link?.add(to: .main, forMode: .common)
             }
@@ -85,7 +89,7 @@ final class Bench: NSObject {
         let data = (try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])) ?? Data()
         let text = String(decoding: data, as: UTF8.self)
         NSLog("BENCH %@", text)
-        try? data.write(to: FileManager.default.temporaryDirectory.appending(path: "bench.json"))
+        try? data.write(to: file)
         return text
     }
 
