@@ -12,6 +12,18 @@ It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issue
 - A mistyped unit gets a button with the right one: `kwh` offers `kWh`.
 - Enter and Tab move from cell to cell, and add a row after the last one, so the pipes need no typing.
 - `{{ total }}` in a sentence shows the value.
+- Money is short, `$1.5k`, `$706k` or `$1.3M`, and in full while you edit it. See below.
+
+## Brief money
+
+The **Brief money** setting is on to start with. Turned off, money is shown as Omasheet shows it, `706,000.00 USD`. The nearest of these decides:
+
+1. A format on the column or the number, `Currency[$USD; .2f]`, is always followed.
+2. The block's fence: `omx full` or `omx brief` after the backticks. Omasheet itself reads such a block as any other.
+3. The note's `omx-money` property, `full` or `brief`.
+4. The setting.
+
+A value in a sentence has no fence, so it goes by the note and the setting. Point at a short amount to see all of it.
 
 The engine runs inside the plugin, compiled to WebAssembly, so nothing else has to be installed and it works offline and on a phone. It has no Polars, so a sheet that reads its rows from a Parquet, CSV, Excel or JSON file is refused with a message.
 
@@ -26,6 +38,7 @@ cd obsidian-plugin
 npm install
 npm run engine
 npm run build
+npm test
 ```
 
 Copy `dist/` into a vault you can afford to lose, as `.obsidian/plugins/omasheet-prototype/`, and turn the plugin on in Obsidian's settings. Use editing view with source mode off.
@@ -34,10 +47,11 @@ Copy `dist/` into a vault you can afford to lose, as `.obsidian/plugins/omasheet
 
 - `engine/`: a small crate around `omasheet-md` that renders a note.
 - `src/main.js`: finds the blocks and values of a note, has the engine calculate them, and draws them in both views.
+- `src/money.js`: how an amount of money is shown, with its tests beside it. `src/currencies.js` lists the currencies Omasheet knows.
 - `omasheet-engine` and `omasheet-md` have a `columnar` feature, on by default, that holds everything needing Polars. The plugin turns it off.
 
 ## Not done
 
 - It has been tried on Obsidian 1.15.1 only, on a Mac, an iPhone and Linux.
-- There are no automated tests of the plugin.
+- Only the display of money has automated tests.
 - Footnotes in reading view, and `{{` in LaTeX, do not work yet.

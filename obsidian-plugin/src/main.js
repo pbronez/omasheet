@@ -1,11 +1,12 @@
 // PROTOTYPE, throwaway. Tap a block to edit its source, with the fence lines hidden and protected.
-// Front matter: omx-money: full | short | k | M
-import { Plugin, Platform, Notice, MarkdownView, MarkdownRenderer, MarkdownRenderChild, setIcon, editorLivePreviewField } from "obsidian";
+// Money: brief or full, by the fence (```omx full), the note (omx-money: full) or the setting.
+import { Plugin, PluginSettingTab, Setting, Platform, Notice, MarkdownView, MarkdownRenderer, MarkdownRenderChild, setIcon, editorLivePreviewField } from "obsidian";
 import { EditorView, Decoration, WidgetType, keymap } from "@codemirror/view";
 import { StateField, EditorState, Prec, Transaction } from "@codemirror/state";
 import { gunzipSync } from "fflate";
 import * as glue from "../build/omasheet_obsidian_engine.js";
 import packed from "../build/engine.b64";
+import { money as moneyText, isBrief, isCurrency, isOmx, separators } from "./money.js";
 
 let engine;
 async function start() {
@@ -105,10 +106,10 @@ function scan(text) {
   const fence = /^(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)^\1[ \t]*$/gm;
   while ((m = fence.exec(text))) {
     const from = m.index, to = from + m[0].length; skip.push([from, to]);
-    if (m[2].trim() !== "omx" || !m[3]) continue;
+    if (!isOmx(m[2]) || !m[3]) continue;
     const inner = from + m[1].length + m[2].length + 1, source = m[3].replace(/\n$/, ""), lines = []; let at = inner;
     for (const t of source.split("\n")) { lines.push({ from: at, to: at + t.length, text: t }); at += t.length + 1; }
-    blocks.push({ from, to, inner, end: inner + source.length, source, lines, items: itemsOf(lines) });
+    blocks.push({ from, to, info: m[2], inner, end: inner + source.length, source, lines, items: itemsOf(lines) });
   }
   const inS = (i) => skip.find(([a, b]) => i >= a && i < b);
   const code = /(`+)(?!`)([^\n]*?[^`])\1(?!`)/g;
@@ -121,7 +122,7 @@ function scan(text) {
     found.push({ kind: "inline", from: o, to: c + 2, expr: text.slice(o + 2, c) }); at = c + 2;
   }
   const opt = (k) => (new RegExp(`^${k}:\\s*(\\w+)`, "m").exec(fm?.[0] || "") || [])[1];
-  return { found, blocks, money: opt("omx-money") || "full" };
+  return { found, blocks, money: opt("omx-money") };
 }
 const uses = (expr, name) => new RegExp(`(?<![\\p{L}\\p{N}_.])${name}(?![\\p{L}\\p{N}_])`, "u").test(expr.replace(/'[^']*'/g, ""));
 
@@ -175,27 +176,16 @@ const what = (e) => !e ? "nothing" : e.tagName ? e.tagName.toLowerCase() + (type
 const watch = (label) => { note(label); for (const ms of [100, 500, 1200]) setTimeout(() => note(`  +${ms}ms focus on ${what(document.activeElement)}, visible height ${Math.round(window.visualViewport?.height ?? innerHeight)}`), ms); };
 
 // ---------- how a value reads ----------
-const CODES = new Set([...(Intl.supportedValuesOf?.("currency") || ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF"]), "BTC", "ETH"]);
-const SIGNS = { USD: "$", EUR: "€", GBP: "£", JPY: "¥", INR: "₹", KRW: "₩" }, BACK = Object.fromEntries(Object.entries(SIGNS).map(([a, b]) => [b, a]));
-const sep = (() => { const p = new Intl.NumberFormat().formatToParts(1234567.5); const f = (t) => p.find((x) => x.type === t)?.value; return { group: f("group") || ",", dot: f("decimal") || "." }; })();
+const settings = { briefMoney: true };
+const briefIn = (m, b) => isBrief({ info: b?.info, note: m.money, setting: settings.briefMoney });
+const sep = separators();
 const group = (n) => n.replace(/\B(?=(\d{3})+$)/g, sep.group);
-function short(n, how) {
-  const steps = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "k"]];
-  if (how === "k" || how === "M") { const [by, w] = steps.find((x) => x[1] === how); return group(String(+(n / by).toFixed(1)).split(".")[0]) + ((String(+(n / by).toFixed(1)).split(".")[1] || "") && sep.dot + String(+(n / by).toFixed(1)).split(".")[1]) + w; }
-  for (const [by, w] of [...steps].reverse()) { const v = +(n / by).toPrecision(3); if (v >= 1 && v < 1000) return String(v).replace(".", sep.dot) + w; }
-  return null;
-}
 // The engine's text for a value, made easy to read. `full` is what it stands for, where the short form rounds.
-function pretty(raw, money, unit) {
-  const m = /^(-?)([$€£¥₹₩]?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?\s*([^\d\s(][^\s]*)?$/.exec(raw); if (!m) return { text: raw };
-  let [, neg, sign, whole, frac, exp, u] = m; const code = sign ? BACK[sign] : CODES.has(u) ? u : unit;
-  if (code && !exp && (!u || u === code)) {
-    const dec = frac ? sep.dot + frac : "", full = neg + (sign ? sign : "") + group(whole) + dec + (u ? " " + u : "");
-    if (money === "full" || !money) return { text: full };
-    const s = short(+(whole + "." + (frac || 0)), money); if (s === null) return { text: full };
-    return { text: neg + (SIGNS[code] || "") + s + (SIGNS[code] ? "" : " " + code), full };
-  }
-  if (unit && !u) return { text: raw };
+function pretty(raw, brief, head) {
+  const amount = moneyText(raw, { brief, head, sep }); if (amount) return amount;
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?\s*([^\d\s(][^\s]*)?$/.exec(raw); if (!m) return { text: raw };
+  const [, neg, whole, frac, exp, u] = m;
+  if (isCurrency(head) && !u) return { text: raw };
   if (exp !== undefined) {
     const n = Number(`${whole}.${frac || 0}e${exp}`); if (n !== 0 && (n >= 1e13 || n < 1e-4)) return { text: raw.replace(/([\d])([^\d\s.e+-]\S*)$/, "$1 $2") };
     const [a, b] = String(+n.toPrecision(10)).split("."); return { text: neg + (a.length > 4 ? group(a) : a) + (b ? sep.dot + b : "") + (u ? " " + u : ""), full: raw };
@@ -209,16 +199,16 @@ const reveal = (at) => EditorView.scrollIntoView(at, { y: "nearest", yMargin: Pl
 
 // ---------- drawing ----------
 const live = new Set();
-function sheetTable(t, money) {
+function sheetTable(t, brief) {
   const c = document.importNode(t, true); c.className = "omxp-sheet";
-  const units = [...c.querySelectorAll("th")].map((h) => /\[([A-Z]{3})\]$/.exec(h.textContent)?.[1]);
-  c.querySelectorAll("tbody tr").forEach((r) => [...r.children].forEach((d, i) => { const p = pretty(d.textContent, money, CODES.has(units[i]) ? units[i] : undefined); d.textContent = p.text; if (p.full) d.title = p.full; }));
+  const heads = [...c.querySelectorAll("th")].map((h) => /\[([A-Z0-9]+)\]$/.exec(h.textContent)?.[1]);
+  c.querySelectorAll("tbody tr").forEach((r) => [...r.children].forEach((d, i) => { const p = pretty(d.textContent, brief, heads[i]); d.textContent = p.text; if (p.full) d.title = p.full; }));
   return c;
 }
-const show = (el, r, money) => {
+const show = (el, r, brief) => {
   el.empty(); el.className = "omxp-v omxp-" + r.state; el.title = "";
-  if (r.state === "ok" && r.table) { el.append(sheetTable(r.table, money)); return; }
-  const p = r.state === "ok" ? pretty(r.text, money) : { text: r.state === "waits" ? "…" : "⚠ " + r.text, full: r.text };
+  if (r.state === "ok" && r.table) { el.append(sheetTable(r.table, brief)); return; }
+  const p = r.state === "ok" ? pretty(r.text, brief) : { text: r.state === "waits" ? "…" : "⚠ " + r.text, full: r.text };
   el.setText(p.text); if (p.full) { el.title = p.full; el.setAttribute("aria-label", p.full); } else el.removeAttribute("aria-label");
 };
 // A tap on a drawn cell goes to that cell where it is written, and on a calculated one to the formula of its column.
@@ -234,18 +224,18 @@ function cellTaps(el, item, on) {
 }
 // Draw a whole block. `go(line, character)` opens the source with the cursor on that line of the block.
 function draw(el, m, bi, go) {
-  const b = m.blocks[bi]; el.empty(); el.className = "omxp-box"; let t = null;
+  const b = m.blocks[bi], brief = briefIn(m, b); el.empty(); el.className = "omxp-box"; let t = null;
   const at = (i, k = 0) => b.lines.indexOf(i.lines[k]);
   const on = (e, n, ch) => go && e.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); watch(`block tapped, line ${n}`); go(n, ch); });
   for (const i of b.items) {
     const r = m.res(i);
     if (i.kind === "const") {
       t ||= el.createEl("table", { cls: "omxp" }); const tr = t.createEl("tr"); on(tr, at(i));
-      tr.createEl("td", { text: i.name, cls: "omxp-n" }); show(tr.createEl("td", { cls: "omxp-c" }).createSpan(), r, m.money); continue;
+      tr.createEl("td", { text: i.name, cls: "omxp-n" }); show(tr.createEl("td", { cls: "omxp-c" }).createSpan(), r, brief); continue;
     }
     if (i.kind === "sheet") {
       t = null; const d = el.createDiv({ cls: "omxp-part" }); d.createDiv({ text: i.name, cls: "omxp-n" });
-      const s = d.createDiv(); show(s, r, m.money); on(d, at(i, r.line || 0));
+      const s = d.createDiv(); show(s, r, brief); on(d, at(i, r.line || 0));
       cellTaps(s, i, (e, l, ch) => on(e, b.lines.indexOf(l), ch));
       continue;
     }
@@ -255,9 +245,22 @@ function draw(el, m, bi, go) {
   if (go) { const e = el.createEl("button", { cls: "omxp-edit clickable-icon", attr: { "aria-label": "Edit" } }); setIcon(e, "pencil"); on(e, null); on(el, null); }
 }
 
+class MoneySettings extends PluginSettingTab {
+  constructor(app, plugin) { super(app, plugin); this.plugin = plugin; }
+  display() {
+    this.containerEl.empty();
+    new Setting(this.containerEl)
+      .setName("Brief money")
+      .setDesc("Show money as $1.5k, $706k or $1.3M. Turn it off for 706,000.00 USD. The full amount shows while you edit. For one block, write omx full or omx brief after its opening backticks. For one note, set its omx-money property to full or brief.")
+      .addToggle((t) => t.setValue(settings.briefMoney).onChange((on) => { settings.briefMoney = on; return this.plugin.changed(); }));
+  }
+}
+
 export default class extends Plugin {
   async onload() {
     window.OMXP = { log, compute, scan, pretty };
+    Object.assign(settings, await this.loadData());
+    this.addSettingTab(new MoneySettings(this.app, this));
     await start();
     note(`Obsidian on ${Platform.isIosApp ? "iOS" : Platform.isMobile ? "mobile" : "desktop"}, ${navigator.userAgent}`);
     window.visualViewport && this.registerDomEvent(window.visualViewport, "resize", () => note(`visible height ${Math.round(window.visualViewport.height)}`));
@@ -284,6 +287,14 @@ export default class extends Plugin {
     this.app.workspace.onLayoutReady(() => this.app.workspace.getLeavesOfType("markdown").forEach((l) => l.rebuildView?.()));
   }
   onunload() { live.clear(); }
+  // A setting changed: draw every shown value again, in both views.
+  async changed() {
+    await this.saveData(settings);
+    for (const path of new Set([...live].map((x) => x.path))) {
+      const f = this.app.vault.getFileByPath(path); if (f) this.refresh(path, await this.app.vault.cachedRead(f));
+    }
+    this.app.workspace.iterateAllLeaves((l) => l.view instanceof MarkdownView && l.view.editor?.cm?.dispatch({}));
+  }
   refresh(path, text) { const m = model(text); for (const x of live) { if (!x.el.isConnected && x.seen) live.delete(x); else { x.seen ||= x.el.isConnected; if (x.path === path) x.update(m); } } }
 
   // ---------- Reading view ----------
@@ -293,7 +304,8 @@ export default class extends Plugin {
     const full = info.text.startsWith("---") || info.lineStart === 0 ? info.text : await this.app.vault.cachedRead(file), m = model(full);
     const code = el.querySelector("pre > code.language-omx");
     if (code) {
-      const src = code.textContent.replace(/\n$/, ""), bi = m.blocks.findIndex((b) => b.source === src); if (bi < 0) return;
+      const src = code.textContent.replace(/\n$/, ""), same = m.blocks.filter((b) => b.source === src),
+        bi = m.blocks.indexOf(same.find((b) => info.text === full && full.slice(0, b.from).split("\n").length - 1 === info.lineStart) || same[0]); if (bi < 0) return;
       const box = createDiv(), path = ctx.sourcePath, go = (n, ch) => this.enter(path, bi, n, ch); el.replaceChildren(box);
       draw(box, m, bi, go); live.add({ el: box, path, update: (m) => m.blocks[bi] && draw(box, m, bi, go) });
       return;
@@ -325,7 +337,7 @@ export default class extends Plugin {
   }
 
   value(expr, path, m) {
-    const s = createSpan(), of = (m) => { const f = m.found.find((f) => f.expr === expr); if (f) show(s, m.res(f), m.money); }; of(m); live.add({ el: s, path, update: of }); return s;
+    const s = createSpan(), of = (m) => { const f = m.found.find((f) => f.expr === expr); if (f) show(s, m.res(f), briefIn(m)); }; of(m); live.add({ el: s, path, update: of }); return s;
   }
   async swap(el, src, mine, path, m) {
     let s = src; for (let i = mine.length - 1; i >= 0; i--) s = s.slice(0, mine[i].from) + `\uE000${i}\uE001` + s.slice(mine[i].to);
@@ -356,10 +368,10 @@ export default class extends Plugin {
   editing() {
     const plugin = this;
     class Val extends WidgetType {
-      constructor(r, side, money) { super(); this.r = r; this.side = side; this.money = money; }
-      eq(o) { return o.r.text === this.r.text && o.r.state === this.r.state && o.side === this.side && o.money === this.money && JSON.stringify(o.r.fix) === JSON.stringify(this.r.fix) && !o.r.table && !this.r.table; }
+      constructor(r, side, brief) { super(); this.r = r; this.side = side; this.brief = brief; }
+      eq(o) { return o.r.text === this.r.text && o.r.state === this.r.state && o.side === this.side && o.brief === this.brief && JSON.stringify(o.r.fix) === JSON.stringify(this.r.fix) && !o.r.table && !this.r.table; }
       toDOM(cm) {
-        const s = createSpan(); show(s, this.r, this.money); if (!this.side) return s;
+        const s = createSpan(); show(s, this.r, this.brief); if (!this.side) return s;
         s.addClass("omxp-side"); if (this.r.state !== "bad") s.prepend("→ ");
         for (const to of this.r.fix?.to || []) {
           const b = s.createEl("button", { text: `Use ${to}`, cls: "omxp-fix" }), f = this.r.fix;
@@ -371,7 +383,7 @@ export default class extends Plugin {
       }
       ignoreEvent(e) { return !!e.target.closest?.("button"); }
     }
-    const keyOf = (m, bi) => JSON.stringify([m.money, m.blocks[bi].source, m.blocks[bi].items.map((i) => { const r = m.res(i); return [r.state, r.text, r.table?.outerHTML]; })]);
+    const keyOf = (m, bi) => JSON.stringify([briefIn(m, m.blocks[bi]), m.blocks[bi].source, m.blocks[bi].items.map((i) => { const r = m.res(i); return [r.state, r.text, r.table?.outerHTML]; })]);
     class Block extends WidgetType {
       constructor(m, bi) { super(); this.m = m; this.bi = bi; this.key = keyOf(m, bi); }
       eq(o) { return o.key === this.key && o.bi === this.bi; }
@@ -419,7 +431,7 @@ export default class extends Plugin {
           out.push(Decoration.widget({ widget: new Val(typing ? { state: "waits", text: "still typing" } : r, side), side: 1 }).range(l.to));
         }
       });
-      m.found.forEach((f) => { const on = inside(f.from, f.to), r = m.res(f); out.push(on ? Decoration.widget({ widget: new Val(r.state === "bad" ? { state: "waits", text: "still typing" } : r, true), side: 1 }).range(f.to) : Decoration.replace({ widget: new Val(r, "", m.money) }).range(f.from, f.to)); });
+      m.found.forEach((f) => { const on = inside(f.from, f.to), r = m.res(f); out.push(on ? Decoration.widget({ widget: new Val(r.state === "bad" ? { state: "waits", text: "still typing" } : r, true), side: 1 }).range(f.to) : Decoration.replace({ widget: new Val(r, "", briefIn(m)) }).range(f.from, f.to)); });
       return Decoration.set(out, true);
     };
     // Outside source mode the fence lines are hidden, so nothing typed may land on them or break them.
