@@ -84,6 +84,28 @@ macos/notarize --keychain-profile omasheet
 
 That leaves `macos/dist/signed/omasheet-macos-arm64.zip` (or `x86_64`), ready to share.
 
+## Releasing from your Mac
+
+GitHub is often short of Macs, and a release there can wait for hours. With the
+certificate, profile and Apple key set up as above, and [`gh`](https://cli.github.com)
+signed in, this makes the same release on your own Mac:
+
+```sh
+macos/release
+```
+
+It releases the tip of `main` on GitHub, whatever is in your checkout, and builds in
+`~/Library/Caches/omasheet-release`, which you can delete at any time. It stops GitHub's
+own try at that version, uploads the app as a draft, and has the "Mac publish" workflow
+publish it once the tests have passed. `macos/release --no-publish` only makes the app.
+
+The app then needs a macOS about as new as yours, because Homebrew's Qt is built for the
+macOS it is installed on. GitHub builds on macOS 15, so its releases run on older Macs than
+one made on macOS 27. The app and the Homebrew cask both say which macOS they need.
+
+If your Apple key is not called `omasheet` in the keychain, give its name in
+`OMASHEET_NOTARY_PROFILE`.
+
 ## Signed releases from GitHub
 
 The "Mac release" workflow does all of this on each push to `main`: it builds the app

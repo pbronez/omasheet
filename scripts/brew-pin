@@ -23,9 +23,9 @@ COMMIT=$(git rev-parse --verify "${1:-origin/main}^{commit}")
 git merge-base --is-ancestor "$COMMIT" origin/main \
   || { echo "$COMMIT is not on origin/main: merge and push it first" >&2; exit 1; }
 
-# A commit that only moved the pin is not a new version to install.
+# A commit that only moved the pin, or the cask's, is not a new version to install.
 PINNED=$(sed -n 's|^  url ".*/archive/\(.*\)\.tar\.gz"|\1|p' "$FORMULA")
-if git diff --quiet "$PINNED" "$COMMIT" -- . ":(exclude)$FORMULA" 2>/dev/null; then
+if git diff --quiet "$PINNED" "$COMMIT" -- . ":(exclude)$FORMULA" ":(exclude)Casks" 2>/dev/null; then
   echo "$FORMULA already installs what is in $COMMIT"
   exit 0
 fi
