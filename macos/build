@@ -48,15 +48,21 @@ macdeployqt "$APP" -qmldir=omasheet-ui/qml
 # and links open in the browser. The first pass prints "Cannot resolve
 # rpath" errors, which this and the clean-up below settle.
 WEBVIEW=$APP/Contents/PlugIns/quick/libqtwebviewquickplugin.dylib
-if [[ -f $WEBVIEW ]]; then
-  macdeployqt "$APP" -qmldir=omasheet-ui/qml -executable="$WEBVIEW"
-fi
+# Nor does it copy the plugin that draws to no screen, with which macos/check
+# starts the app without opening a window.
+OFFSCREEN=$APP/Contents/PlugIns/platforms/libqoffscreen.dylib
+cp "$("${QMAKE:-qmake}" -query QT_INSTALL_PLUGINS)/platforms/libqoffscreen.dylib" "$OFFSCREEN"
+chmod u+w "$OFFSCREEN"
+PLUGINS=(-executable="$OFFSCREEN")
+[[ ! -f $WEBVIEW ]] || PLUGINS+=(-executable="$WEBVIEW")
+macdeployqt "$APP" -qmldir=omasheet-ui/qml "${PLUGINS[@]}"
 
 # macdeployqt also copies plugins for Qt modules that are not here (PDF
-# images, the virtual keyboard, Qt Quick extras), and those would load a
+# images, databases, the virtual keyboard, Qt Quick extras), and those would load a
 # second Qt from wherever they find one. The app uses none of them.
 rm -f "$APP/Contents/PlugIns/imageformats/libqpdf.dylib"
 rm -rf "$APP/Contents/PlugIns/platforminputcontexts"
+rm -rf "$APP/Contents/PlugIns/sqldrivers"
 rm -f "$APP"/Contents/PlugIns/quick/*{vkb,virtualkeyboard,pdfquick,scene2d,scene3d}*.dylib
 # Qt's web view uses the system's WebKit here, and comes with a second backend
 # that is the whole of Chromium, 200 MB of it: leave that out.
@@ -127,6 +133,7 @@ echo "The app needs macOS $OLDEST or later"
 # Rewriting the binary broke its signature, and Apple silicon will not run an
 # unsigned one: sign it ad hoc (no developer identity).
 codesign --force --deep --sign - "$APP"
+macos/check "$APP"
 
 ditto -c -k --keepParent "$APP" "$DIST/omasheet-macos-$ARCH.zip"
 ls -l "$DIST"/omasheet-macos-*.zip

@@ -556,6 +556,28 @@ pub fn complement(v: &Value) -> Result<Value, String> {
     }
 }
 
+/// That `op` does not take these two. Where one is text only because of a
+/// slip in its unit, `6kwh`, it says so.
+pub fn cannot_apply(op: BinOp, a: &Value, b: &Value) -> String {
+    let (sym, x, y) = (op.symbol(), a.kind(), b.kind());
+    format!("cannot apply `{sym}` to {x} and {y}{}", slip(a, b))
+}
+
+/// That these two have no order between them, as [`cannot_apply`] says it.
+pub fn cannot_compare(a: &Value, b: &Value) -> String {
+    format!("cannot compare {} and {}{}", a.kind(), b.kind(), slip(a, b))
+}
+
+fn slip(a: &Value, b: &Value) -> String {
+    [a, b]
+        .into_iter()
+        .find_map(|v| match v {
+            Value::String(s, true) => omasheet_omx::units::mistyped(s),
+            _ => None,
+        })
+        .map_or(String::new(), |help| format!("; {help}"))
+}
+
 pub fn arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
     if matches!(a, Value::Null) || matches!(b, Value::Null) {
         return Ok(Value::Null);
@@ -573,12 +595,7 @@ pub fn arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
         return scaled;
     }
     let (Some(mut x), Some(mut y)) = (number(a), number(b)) else {
-        return Err(format!(
-            "cannot apply `{}` to {} and {}",
-            op.symbol(),
-            a.kind(),
-            b.kind()
-        ));
+        return Err(cannot_apply(op, a, b));
     };
     // An uncertain value beside a `Complex` is a `Float`: there is no
     // uncertain complex number, and the bottom bar says so.
@@ -1426,7 +1443,7 @@ fn compare_exact(a: &Value, b: &Value) -> Result<Option<Ordering>, String> {
                 }
             }
             _ => {
-                return Err(format!("cannot compare {} and {}", a.kind(), b.kind()));
+                return Err(cannot_compare(a, b));
             }
         },
     }))
@@ -2382,7 +2399,7 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
             format!("{} ± {}", format_float(*v, true), format_float(*s, true))
         }
         Value::Scientific(v, s) => scientific_literal(*v, *s),
-        Value::Quantity(q) if !exact => crate::quantity::literal(q, true),
+        Value::Quantity(q) if !exact => crate::quantity::literal(q, true, style),
         Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, true),
         Value::Complex(re, im) if exact => format_complex(*re, *im, true, None),
         Value::Complex(re, im) => complex_literal(*re, *im),

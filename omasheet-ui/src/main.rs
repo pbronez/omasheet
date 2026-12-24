@@ -36,6 +36,9 @@ fn main() -> ExitCode {
 
 /// Open the app. Qt is not started for anything else.
 fn app() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    leave_link();
+
     // Same look as the other Omarchy apps, unless the user chose a style.
     if std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
         // SAFETY: nothing else is running yet.
@@ -72,5 +75,28 @@ fn app() -> ExitCode {
     match app.as_mut() {
         Some(app) => std::process::exit(app.exec()),
         None => ExitCode::FAILURE,
+    }
+}
+
+/// Start again from the program itself when this one was started by a link to
+/// it, as the `omasheet` command is on a Mac. macOS looks for the app around
+/// the path it was started by, and by the link finds none, so Qt cannot find
+/// the plugins inside the app and aborts.
+#[cfg(target_os = "macos")]
+fn leave_link() {
+    use std::os::unix::process::CommandExt;
+
+    let Ok(started) = std::env::current_exe() else {
+        return;
+    };
+    if !started.is_symlink() {
+        return;
+    }
+    if let Ok(program) = started.canonicalize() {
+        // Only returns if it could not, and then this one carries on.
+        let error = std::process::Command::new(&program)
+            .args(std::env::args_os().skip(1))
+            .exec();
+        eprintln!("omasheet: could not start {}: {error}", program.display());
     }
 }
