@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 [dependencies]
 omasheet-md = { path = "../../omasheet-md", default-features = false }
 omasheet-engine = { path = "../../omasheet-engine", default-features = false }
+siquant = { path = "../../vendor/siquant" }
 # The clock and the time zones, which a browser has no files for.
 jiff = { version = "1", features = ["js", "tzdb-bundle-always"] }
 

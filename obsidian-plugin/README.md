@@ -6,15 +6,17 @@ It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issue
 
 ## What it does
 
-- A block shows its results. Tap a value to change it where it stands, with its unit in a picker beside it, and see what follows from it as you type. The pencil opens the source, and so does a tap on anything calculated.
+- A block shows its results. A value with a dotted line under it can be changed where it stands: tap it and type, and what follows from it changes as you type. Only the pencil and the **Edit** buttons open the source, or the arrow keys. Tapping a calculated value shows its formula.
+- Picking another unit keeps the number. Only **Convert to** changes a number, and it is offered for every unit that measures the same thing. Money is not converted, as that needs current rates.
+- The unit menu shows the everyday units of that kind and those the note already uses. **More units…** searches every unit and currency Omasheet knows.
+- Enter, Tab or **Next** goes to the next cell, and adds a row after the last one. An empty cell takes the unit of its column.
 - The **Edit values in the table** setting is on to start with. Turned off, a tap opens the source with the cursor in the value or the cell that was tapped.
 - Each formula shows its result after an arrow as you type, and the sheets of the block are drawn below it.
 - A mistake stops its own line and what depends on it, and nothing else in the note. In a sentence it shows as a small mark that explains itself when tapped.
 - A mistyped unit gets a button with the right one: `kwh` offers `kWh`.
-- Enter and Tab move from cell to cell, and add a row after the last one, so the pipes need no typing.
+- In the source, Enter and Tab move from cell to cell as well, so the pipes need no typing.
 - `{{ total }}` in a sentence shows the value.
-- `files: [rates.omx]` in a note's properties lets it use the names of that file, and it is calculated again when the file changes.
-- Only a note with an `omx` block, a `files:` property or the property `omx: true` is calculated, so `{{date}}` in a template is left alone.
+- Only a note with an `omx` block or the property `omx: true` is calculated, so `{{date}}` in a template is left alone.
 - Money is short, `$1.5k`, `$706k` or `$1.3M`, and in full while you edit it. See below.
 
 ## Brief money
@@ -58,5 +60,5 @@ Copy `dist/` into a vault you can afford to lose, as `.obsidian/plugins/omasheet
 
 - It has been tried on Obsidian 1.15.1 only, on a Mac, an iPhone and Linux.
 - Only the display of money and the reading of fields have automated tests.
-- A linked `.omx` file can be used, but not yet embedded, opened in the app or followed when it is renamed.
+- A note can't use values from an `.omx` file. See [the issue](https://github.com/pbronez/omasheet/issues/47).
 - Footnotes in reading view, and `{{` in LaTeX, do not work yet.

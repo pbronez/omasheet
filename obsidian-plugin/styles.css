@@ -52,6 +52,17 @@ button.omxp-fix { height: 24px; padding: 0 8px; margin-left: 8px; font-size: 0.9
 .omxp-pop button { margin-top: 10px; }
 .omxp-box:has(.omxp-field) .omxp-edit { display: none; }
 .is-phone .omxp-box:has(.omxp-field) { padding-right: 12px; }
-.is-phone .omxp-field { flex-wrap: wrap; justify-content: flex-end; max-width: 54vw; }
-.is-phone .omxp-field input { padding: 0 8px; }
-.is-phone .omxp-field button { padding: 0 8px; }
+.omxp-fields { cursor: default; }
+.omxp-fields .omxp-can { text-decoration: underline dotted var(--text-faint); text-underline-offset: 4px; }
+.omxp-fields .omxp-can.omxp-open { text-decoration: none; }
+.omxp-fields .omxp-calc { cursor: pointer; }
+.omxp-bar > td { text-align: left !important; padding: 6px 0 10px !important; }
+.omxp-bar > td > div { position: sticky; left: 0; }
+.omxp-bar-top { display: flex; justify-content: space-between; align-items: center; min-height: 32px; color: var(--text-muted); font-size: var(--font-ui-small); }
+.is-mobile .omxp-bar-top button { min-height: 32px; height: 32px; padding: 0 8px; background: none; box-shadow: none; color: var(--text-accent); }
+.omxp-bar .omxp-field { display: flex; }
+.omxp-bar .omxp-field input:not([type="checkbox"]) { flex: 1 1 0; width: 0; max-width: none; padding: 0 10px; }
+.is-phone .omxp-field button { padding: 0 12px; }
+.is-phone .omxp-open { background: var(--background-modifier-hover); border-radius: 4px; }
+.omxp-found { display: flex; justify-content: space-between; gap: 12px; }
+.omxp-pop code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }

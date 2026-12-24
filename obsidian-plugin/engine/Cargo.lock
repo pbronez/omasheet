@@ -314,6 +314,7 @@ dependencies = [
  "jiff",
  "omasheet-engine",
  "omasheet-md",
+ "siquant",
 ]
 
 [[package]]

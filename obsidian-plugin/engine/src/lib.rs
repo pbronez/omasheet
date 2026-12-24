@@ -1,5 +1,6 @@
 use omasheet_engine::Options;
 use omasheet_md::{Format, render};
+use siquant::{Registry, Scope, Unit};
 static mut LAST: String = String::new();
 #[unsafe(no_mangle)]
 pub extern "C" fn alloc(n: usize) -> *mut u8 {
@@ -58,6 +59,63 @@ pub extern "C" fn view_omx(p: *mut u8, n: usize, now_us: f64) -> u32 {
         }
     };
     ok as u32
+}
+/// What `n` bytes at `p` (freed here) ask of the units, a line each: `list` for
+/// every unit of the menu and every currency; `unit` and a unit; `convert`, a
+/// number, its unit and the unit wanted. A unit is told as its symbol, name,
+/// dimension and heading, with tabs between them. Returns 0 where there is no
+/// such unit or no such conversion.
+#[unsafe(no_mangle)]
+pub extern "C" fn units(p: *mut u8, n: usize) -> u32 {
+    let text = unsafe { String::from_utf8_unchecked(Vec::from_raw_parts(p, n, n)) };
+    let said = answer(&text);
+    let ok = said.is_some();
+    unsafe { LAST = said.unwrap_or_default() };
+    ok as u32
+}
+fn answer(text: &str) -> Option<String> {
+    let reg = Registry::builtin();
+    let unit = |s: &str| Unit::parse(s, Scope::Live).ok();
+    let mut asked = text.lines();
+    match asked.next()? {
+        "unit" => {
+            let symbol = asked.next()?;
+            Some(line(symbol, &unit(symbol)?, ""))
+        }
+        "convert" => {
+            let value: f64 = asked.next()?.parse().ok()?;
+            let (from, to) = (unit(asked.next()?)?, unit(asked.next()?)?);
+            let got = from.convert_value(value, &to).ok()?;
+            got.is_finite().then(|| format!("{got:e}"))
+        }
+        "list" => {
+            let menu = reg.menu().flat_map(|(group, all)| {
+                all.iter()
+                    .filter_map(move |s| Some(line(s, &unit(s)?, group)))
+            });
+            Some(menu.collect::<Vec<_>>().join("\n"))
+        }
+        _ => None,
+    }
+}
+fn line(symbol: &str, unit: &Unit, group: &str) -> String {
+    let kind = Registry::builtin().infer_type(unit.dims());
+    let kind = kind.as_ref().map_or("", |k| k.name());
+    format!(
+        "{symbol}\t{}\t{:?}\t{group}\t{kind}",
+        name(symbol),
+        unit.dims()
+    )
+}
+/// `kilogram` for `kg`; nothing for a unit made of others, as `m.s^-1` is.
+fn name(symbol: &str) -> String {
+    let reg = Registry::builtin();
+    let of = |s: &str| reg.units().find(|u| u.symbol == s).map(|u| u.name);
+    of(symbol).map(str::to_string).unwrap_or_else(|| {
+        reg.prefixes()
+            .find_map(|p| Some(format!("{}{}", p.name, of(symbol.strip_prefix(p.symbol)?)?)))
+            .unwrap_or_default()
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn out_ptr() -> *const u8 {
