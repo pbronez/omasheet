@@ -7,8 +7,10 @@ It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issue
 ## What it does
 
 - A block shows its results. A value with a dotted line under it can be changed where it stands: tap it and type, and what follows from it changes as you type. Only the pencil and the **Edit** buttons open the source, or the arrow keys. Tapping a calculated value shows its formula.
-- Picking another unit keeps the number. Only **Convert to** changes a number, and it is offered for every unit that measures the same thing. Money is not converted, as that needs current rates.
+- Picking another unit keeps the number. Only **Convert to** changes a number, and it is offered for every unit that measures the same thing. Money is not converted, as that needs current rates, but a price per unit is: `0.30EUR.kWh^-1` becomes `300EUR.MWh^-1`.
 - The unit menu shows the everyday units of that kind and those the note already uses. **More units…** searches every unit and currency Omasheet knows.
+- A result that needs an exchange rate has a star, and the block gives the date of the built-in rates. [Current rates](https://github.com/pbronez/omasheet/issues/50) come later.
+- A checkbox changes with a tap. True or false in a table opens a menu first, as a cell is easily hit by accident.
 - Enter, Tab or **Next** goes to the next cell, and adds a row after the last one. An empty cell takes the unit of its column.
 - The **Edit values in the table** setting is on to start with. Turned off, a tap opens the source with the cursor in the value or the cell that was tapped.
 - Each formula shows its result after an arrow as you type, and the sheets of the block are drawn below it.
@@ -61,4 +63,5 @@ Copy `dist/` into a vault you can afford to lose, as `.obsidian/plugins/omasheet
 - It has been tried on Obsidian 1.15.1 only, on a Mac, an iPhone and Linux.
 - Only the display of money and the reading of fields have automated tests.
 - A note can't use values from an `.omx` file. See [the issue](https://github.com/pbronez/omasheet/issues/47).
+- Whole rows and columns can only be added or deleted in the source, apart from a new last row. See [the issue](https://github.com/pbronez/omasheet/issues/51).
 - Footnotes in reading view, and `{{` in LaTeX, do not work yet.

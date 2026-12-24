@@ -7,7 +7,7 @@ import { gunzipSync } from "fflate";
 import * as glue from "../build/omasheet_obsidian_engine.js";
 import packed from "../build/engine.b64";
 import { money as moneyText, isBrief, isCurrency, isOmx, separators } from "./money.js";
-import { convert, emptyLike, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
+import { convert, emptyLike, mixesMoney, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
 
 let engine, compiled;
 async function start() {
@@ -19,12 +19,13 @@ function calc(md) {
     console.error("Omasheet stopped", e); glue.initSync({ module: compiled }); return { ok: false, out: "Omasheet stopped while calculating this note" };
   }
 }
+const said = () => new TextDecoder().decode(new Uint8Array(engine.memory.buffer, engine.out_ptr(), engine.out_len()));
 const run = (md) => tell(md, (p, n) => engine.render_md(p, n, 1, Date.now() * 1000));
 function tell(text, call) {
   const b = new TextEncoder().encode(text), p = engine.alloc(b.length);
   new Uint8Array(engine.memory.buffer, p, b.length).set(b);
   const ok = call(p, b.length);
-  return { ok: !!ok, out: new TextDecoder().decode(new Uint8Array(engine.memory.buffer, engine.out_ptr(), engine.out_len())) };
+  return { ok: !!ok, out: said() };
 }
 
 // What Omasheet knows of units. `of` is null for what isn't one.
@@ -35,6 +36,7 @@ const units = {
   get all() { const all = askUnits("list").split("\n").map(unitFrom); Object.defineProperty(this, "all", { value: all }); return all; },
 };
 const converted = (n, from, to) => convert(n, from, to, units, (...a) => { const v = askUnits("convert", ...a); return v === null ? null : Number(v); });
+const ratesOf = () => { engine.shift_rates(0); return new Date(`${said()}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }); };
 const isUnit = (u) => u === "%" || !!units.of(u);
 
 // ---------- a sheet's own table, as it is written ----------
@@ -169,8 +171,14 @@ function compute(text) {
     good.forEach((i, k) => { if (i.kind === "line" || i.kind === "plot") return; const e = i.name || i.expr.replace(/\n/g, " "); doc.push(`@${k}@`, ""); owner[doc.length + 1] = [i, 0]; doc.push(`{{ ${e} }}`, "", `@E${k}@`, ""); });
     const r = calc(doc.join("\n"));
     if (r.ok) {
-      const kids = [...new DOMParser().parseFromString(r.out, "text/html").body.children], at = new Map(kids.map((e, n) => [e.textContent.trim(), n]));
-      good.forEach((i, k) => { const got = kids.slice((at.get(`@${k}@`) ?? 0) + 1, at.get(`@E${k}@`) ?? 0), t = got.find((e) => e.tagName === "TABLE"); vals.set(i, { text: got.map((e) => e.textContent).join(" ").trim(), table: t }); });
+      const read = (out) => {
+        const kids = [...new DOMParser().parseFromString(out, "text/html").body.children], at = new Map(kids.map((e, n) => [e.textContent.trim(), n]));
+        return good.map((i, k) => { const got = kids.slice((at.get(`@${k}@`) ?? 0) + 1, at.get(`@E${k}@`) ?? 0); return { text: got.map((e) => e.textContent).join(" ").trim(), table: got.find((e) => e.tagName === "TABLE") }; });
+      };
+      const now = read(r.out); let other = null;
+      // What comes out differently at other exchange rates depends on the built-in ones, which are old.
+      if (mixesMoney(doc.join("\n"), isCurrency)) { engine.shift_rates(1); try { const o = calc(doc.join("\n")); other = o.ok ? read(o.out) : now.map(() => ({})); } finally { engine.shift_rates(0); } }
+      good.forEach((i, k) => vals.set(i, { ...now[k], dated: !!other && other[k].text !== now[k].text }));
       break;
     }
     let any = false;
@@ -248,7 +256,9 @@ const show = (el, r, brief) => {
   if (r.state === "ok" && r.table) { el.append(sheetTable(r.table, brief)); return; }
   const p = r.state === "ok" ? pretty(r.text, brief) : { text: r.state === "waits" ? r.text || "…" : "⚠ " + r.text, full: r.reason || r.text };
   el.setText(p.text); if (p.full) { el.title = p.full; el.setAttribute("aria-label", p.full); } else el.removeAttribute("aria-label");
+  if (r.dated) el.createSpan({ text: "*", cls: "omxp-dated", attr: { title: oldRates() } });
 };
+const oldRates = () => `Uses exchange rates of ${ratesOf()}. This version can't fetch newer ones.`;
 // Tells `on` what a tap on each drawn cell is about: a `formula` of its column, a value as it is `written`, or only its `row`.
 function cellTaps(el, item, on, field) {
   const t = tableOf(item), trs = [...el.querySelectorAll("tbody tr")]; if (!t) return;
@@ -277,12 +287,12 @@ function openField(host, f, o) {
   function button(label, name, run, on = box) { const b = on.createEl("button", { text: label, attr: { "aria-label": name } }); b.addEventListener("mousedown", (e) => e.preventDefault()); b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); run(e); }); return b; }
   // A phone's number keypad has no minus sign.
   if (number && Platform.isMobile) button("±", "Change the sign", () => { input.value = input.value.startsWith("-") ? input.value.slice(1) : "-" + input.value; input.dispatchEvent(new Event("input")); input.focus(); });
-  const input = box.createEl("input", { type: f.kind === "date" ? "date" : f.kind === "yes" ? "checkbox" : "text" });
-  if (f.kind === "yes") input.checked = f.value; else input.value = number ? f.value.replace(".", sep.dot) : f.value; input.setAttribute("aria-label", o.label); if (number) input.inputMode = "decimal";
+  const input = box.createEl(f.kind === "yes" ? "select" : "input", f.kind === "yes" ? {} : { type: f.kind === "date" ? "date" : "text" });
+  if (f.kind === "yes") { for (const v of f.value === null ? ["", "true", "false"] : ["true", "false"]) input.createEl("option", { text: v, value: v }); input.value = String(f.value ?? ""); } else input.value = number ? f.value.replace(".", sep.dot) : f.value; input.setAttribute("aria-label", o.label); if (number) input.inputMode = "decimal";
   const size = () => { if (!row && f.kind !== "date" && f.kind !== "yes") input.style.width = `${Math.max(4, input.value.length + 1)}ch`; }; size();
   // What is typed: a value and its unit, or null where it can't be read. A unit typed after the number counts as picked.
   const read = () => {
-    const t = input.value; if (f.kind === "yes") return { value: input.checked }; if (o.cell && !t.trim()) return { value: "" };
+    const t = input.value; if (f.kind === "yes") return { value: t && t === "true" }; if (o.cell && !t.trim()) return { value: "" };
     if (f.kind === "date") return t ? { value: t } : null; if (!number) return /['{}\\]/.test(t) && !f.bare ? null : { value: t };
     const n = readNumber(t, sep); if (n !== null) return { value: n, unit }; const a = readAmount(t, sep); return a && isUnit(a.unit) ? a : null;
   };
@@ -358,7 +368,7 @@ function pop(anchor, head, text, label, run, code) {
   document.querySelectorAll(".omxp-pop").forEach((x) => x.remove());
   const el = document.body.createDiv({ cls: "omxp-pop" }); el.createDiv({ text: head, cls: "omxp-pop-head" }); el.createEl(code ? "code" : "div", { text });
   const shut = (e) => { if (e && el.contains(e.target)) return; el.remove(); document.removeEventListener("pointerdown", shut, true); };
-  const b = el.createDiv().createEl("button", { text: label, cls: "mod-cta" }); b.addEventListener("click", () => { shut(); run(); });
+  if (label) { const b = el.createDiv().createEl("button", { text: label, cls: "mod-cta" }); b.addEventListener("click", () => { shut(); run(); }); }
   const a = anchor.getBoundingClientRect(), w = el.getBoundingClientRect(); el.style.left = `${Math.max(8, Math.min(a.left, innerWidth - w.width - 8))}px`; el.style.top = `${a.bottom + w.height + 12 > innerHeight ? Math.max(8, a.top - w.height - 6) : a.bottom + 6}px`;
   setTimeout(() => document.addEventListener("pointerdown", shut, true), 0);
 }
@@ -366,7 +376,7 @@ function pop(anchor, head, text, label, run, code) {
 const explain = (anchor, r, name, go) => pop(anchor, r.state === "waits" ? `This needs ${name}, which has a mistake.` : "This can't be calculated.", r.reason || r.text, r.state === "waits" ? `Go to ${name}` : "Edit it", () => go(r.why, r.line || 0));
 // A value in a sentence. A mistake there is short, so the sentence can still be read, and a tap explains it.
 function inline(el, f, m, go) {
-  const r = m.res(f); show(el, r, briefIn(m)); if (r.state === "ok") { el.onclick = null; return; }
+  const r = m.res(f); show(el, r, briefIn(m)); if (r.state === "ok") { el.onclick = null; if (r.dated) { el.onmousedown = (ev) => ev.preventDefault(); el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); pop(el, "Not at today's rates", oldRates()); }; } return; }
   const e = f.expr.trim(); el.addClass("omxp-chip"); el.setText(r.state === "waits" ? `⚠ ${r.text}` : `⚠ ${e.length > 24 ? e.slice(0, 23) + "…" : e || "empty"}`);
   el.onmousedown = (ev) => ev.preventDefault(); // or the tap would also open the expression
   el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); explain(el, r, r.why.name, go); };
@@ -380,6 +390,8 @@ function draw(el, m, bi, go, edit) {
   const b = m.blocks[bi], brief = briefIn(m, b); el.empty(); el.className = "omxp-box"; el.dataset.omx = bi; let t = null;
   const edit0 = edit; if (!settings.editInTable) edit = null; el.toggleClass("omxp-fields", !!edit);
   const at = (i, k = 0) => b.lines.indexOf(i.lines[k]), values = [], open = new Map(); el.omxOpen = (line, k) => open.get(`${line}:${k}`)?.(true); el.omxTap = (key) => open.get(key)?.(); el.omxOrder = open;
+  // The browser would put the cursor in the note beside the block, which opens the source. It leaves a field, though.
+  if (edit) el.onmousedown = (ev) => { if (ev.target.closest("button, .omxp-field, .omxp-bar")) return; ev.preventDefault(); const a = document.activeElement; if (a?.closest(".omxp-field")) a.blur(); };
   const tap = (e, run) => e.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); run(ev); });
   const source = (e, n, ch) => go && tap(e, () => { watch(`block tapped, line ${n}`); go(n, ch); });
   // With fields on, a tap never opens the source by itself. On what can't be typed over, it says what is there and offers to.
@@ -401,7 +413,14 @@ function draw(el, m, bi, go, edit) {
       if (stepped !== true && typing?.live()) { // write the other field first, which draws the blocks again, then follow the tap
         const same = typing.box === el, root = el.closest(".cm-content, .markdown-preview-view"); if (typing.finish(0)) { if (!same) [...root.querySelectorAll(".omxp-box")].find((x) => x.dataset.omx === String(bi))?.omxTap(key); return; }
       }
-      aim = null; if (f.kind === "yes" && stepped !== true) edit.put(ch(write(f, !f.value))); else openField(host, f, { app: edit.app, key, moves: edit.moves, left, label, cell, pick, used, look: (t) => look(t === null ? null : ch(t)), done: (t, move) => edit.put(ch(t), go(move)) });
+      aim = null;
+      // A checkbox changes with a tap, as everywhere. The word in a cell asks first, as it is easily hit by accident.
+      if (f.kind === "yes" && stepped !== true && !cell) { edit.put(ch(write(f, !f.value))); return; }
+      if (f.kind === "yes" && stepped !== true) {
+        const menu = new Menu(), at = host.getBoundingClientRect(); host.addClass("omxp-open"); menu.onHide(() => host.removeClass("omxp-open"));
+        for (const v of [true, false]) menu.addItem((i) => i.setTitle(String(v)).setChecked(v === f.value).onClick(() => { if (v !== f.value) edit.put(ch(write(f, v))); })); menu.showAtPosition({ x: at.left, y: at.bottom }); return;
+      }
+      openField(host, f, { app: edit.app, key, moves: edit.moves, left, label, cell, pick, used, look: (t) => look(t === null ? null : ch(t)), done: (t, move) => edit.put(ch(t), go(move)) });
     };
     open.set(key, run); host.addClass("omxp-can"); host.addEventListener("pointerdown", () => { aim = { host, key, at: Date.now() }; }); host.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); run(); }); return true;
   };
@@ -416,7 +435,7 @@ function draw(el, m, bi, go, edit) {
       values.push([n, (r) => { if (!td.querySelector("input")) show(v, r, brief); }]); return;
     }
     if (i.kind === "sheet") {
-      t = null; const d = el.createDiv({ cls: "omxp-part" }); d.createDiv({ text: i.name, cls: "omxp-n" });
+      t = null; const d = el.createDiv({ cls: "omxp-part" }); d.createDiv({ text: i.name + (r.dated ? " *" : ""), cls: "omxp-n" });
       const s = d.createDiv(); if (r.state === "ok") show(s, r, brief); else unworked(s, i, r); on(d, at(i, r.line || 0));
       if (r.state !== "ok") { const w = d.createDiv(), x = w.createSpan(); show(x, r); mistaken(x, r); if (r.fix && edit0) fixes(w, r.fix, use); }
       const table = tableOf(i), near = (l, k) => { const n = table.rows.indexOf(l), t = (r) => cellsOf(r.text)[k]?.text ?? ""; return [...table.rows.slice(0, n).reverse(), ...table.rows.slice(n + 1)].map(t); };
@@ -433,6 +452,7 @@ function draw(el, m, bi, go, edit) {
     }
     if (r.state !== "ok") { t = null; const s = el.createDiv().createSpan(); show(s, r); on(s, at(i)); mistaken(s, r); }
   });
+  if (b.items.some((i) => m.res(i).dated)) el.createDiv({ text: `* ${oldRates()}`, cls: "omxp-dates" });
   if (!b.items.length) el.createSpan({ text: "Empty Omasheet block", cls: "omxp-waits" });
   if (!b.items.length) source(el, null);
   if (go) { const e = el.createEl("button", { cls: "omxp-edit clickable-icon", attr: { "aria-label": "Edit the source" } }); setIcon(e, "pencil"); source(e, null); on(el, null); }
@@ -543,7 +563,7 @@ export default class extends Plugin {
         const { value, selectionStart: a, selectionEnd: z } = old.input, move = (n) => {
           if (!box.isConnected) { if (n) requestAnimationFrame(() => move(n - 1)); return; }
           old.drop(); box.omxOpen(...old.key.split(":")); const i = box.omxTyping?.input; if (!i) return;
-          if (i.type === "checkbox") i.checked = old.input.checked; else if (i.value !== value) { i.value = value; i.dispatchEvent(new Event("input")); } if (i.type === "text") i.setSelectionRange(a, z);
+          if (i.value !== value) { i.value = value; i.dispatchEvent(new Event("input")); } if (i.type === "text") i.setSelectionRange(a, z);
         }; move(60);
       }
       return;
@@ -629,10 +649,10 @@ export default class extends Plugin {
     const plugin = this;
     // A value of a sentence, while it is not being edited.
     class Said extends WidgetType {
-      constructor(m, f) { super(); this.m = m; this.f = f; const r = m.res(f); this.key = JSON.stringify([r.state, r.text, r.reason, r.table?.outerHTML, briefIn(m), f.expr, r.why && (r.why.from ?? r.why.lines[0]?.from)]); }
+      constructor(m, f) { super(); this.m = m; this.f = f; const r = m.res(f); this.key = JSON.stringify([r.state, r.text, r.dated, r.reason, r.table?.outerHTML, briefIn(m), f.expr, r.why && (r.why.from ?? r.why.lines[0]?.from)]); }
       eq(o) { return o.key === this.key; }
       toDOM(cm) { const s = createSpan(); inline(s, this.f, this.m, (i, k) => plugin.lead(plugin.pathOf(cm), i, k)); return s; }
-      ignoreEvent(e) { return !!e.target.closest?.(".omxp-chip"); }
+      ignoreEvent(e) { return !!e.target.closest?.(".omxp-chip") || this.m.res(this.f).dated; }
     }
     class Val extends WidgetType {
       constructor(r, side, brief) { super(); this.r = r; this.side = side; this.brief = brief; }
@@ -650,7 +670,7 @@ export default class extends Plugin {
       }
       ignoreEvent(e) { return !!e.target.closest?.("button"); }
     }
-    const keyOf = (m, bi) => JSON.stringify([briefIn(m, m.blocks[bi]), m.blocks[bi].source, m.blocks[bi].items.map((i) => { const r = m.res(i); return [r.state, r.text, r.reason, r.table?.outerHTML]; }), settings.editInTable]);
+    const keyOf = (m, bi) => JSON.stringify([briefIn(m, m.blocks[bi]), m.blocks[bi].source, m.blocks[bi].items.map((i) => { const r = m.res(i); return [r.state, r.text, r.dated, r.reason, r.table?.outerHTML]; }), settings.editInTable]);
     class Block extends WidgetType {
       constructor(m, bi) { super(); this.m = m; this.bi = bi; this.key = keyOf(m, bi); }
       eq(o) { return o.key === this.key && o.bi === this.bi; }

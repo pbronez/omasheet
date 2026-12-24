@@ -27,6 +27,11 @@ const MONEY = EVERYDAY.at(-1);
 export function unitsBeside(unit, units, used = []) {
   if (unit === "" || unit === "%") return ["", "%"];
   const dims = units.of(unit)?.dims; if (!dims) return [];
+  const parts = unit.split("."); // EUR.kWh^-1 also goes with EUR.MWh^-1, and with USD.kWh^-1
+  if (parts.length > 1 && !EVERYDAY.some((f) => f.includes(unit))) {
+    const swaps = parts.flatMap((p, i) => { const [u, power = ""] = p.split(/(?=\^)/); return (EVERYDAY.find((f) => f.includes(u)) ?? []).map((x) => parts.with(i, x + power).join(".")); });
+    return [...new Set([unit, ...swaps, ...used])].filter((u) => units.of(u)?.dims === dims);
+  }
   const same = (u) => units.of(u)?.dims === dims;
   const usual = EVERYDAY.find((f) => same(f[0])) ?? units.all.filter((u) => u.dims === dims).map((u) => u.symbol).slice(0, 8);
   return [...new Set([...usual, unit, ...used.filter(same)])];
@@ -41,12 +46,17 @@ export function tidy(n) {
   return { text: text.replace("e+", "e"), about: text !== exact };
 }
 
+const moneyIn = (unit, units) => unit.split(".").filter((p) => units.of(p.split("^")[0])?.kind === "Currency").map((p) => p.split("^")[0]).join();
+
+/** Whether a text names two currencies or more, by sign or by code. */
+export const mixesMoney = (text, isCurrency) => new Set([...text.matchAll(/[$€£¥₹]|(?<![A-Za-z_])[A-Z]{3}(?![A-Za-z_])/g)].map((m) => SIGN[m[0]] ?? m[0]).filter(isCurrency)).size > 1;
+
 /** The same amount in another unit. `ask(n, from, to)` converts what measures the same thing; money is not converted, as that needs today's rates. */
 export function convert(n, from, to, units, ask) {
   if (from === to) return null;
   if (from === "" && to === "%") return tidy(Number(n) * 100);
   if (from === "%" && to === "") return tidy(Number(n) / 100);
-  const a = units.of(from), b = units.of(to); if (!a || a.dims !== b?.dims || a.kind === "Currency") return null;
+  const a = units.of(from), b = units.of(to); if (!a || a.dims !== b?.dims || moneyIn(from, units) !== moneyIn(to, units)) return null;
   const v = ask(n, from, to); return v === null ? null : tidy(v);
 }
 
@@ -86,7 +96,7 @@ export function readAmount(typed, sep) {
 export function emptyLike(texts) {
   const near = texts.map((t) => t.trim() && t.trim() !== "*" ? parse(t, { cell: true }) : null).find(Boolean);
   if (near?.kind === "number") return { ...near, value: "", places: (near.value.split(".")[1] ?? "").length };
-  return near?.kind === "date" || near?.kind === "yes" ? { kind: near.kind, value: near.kind === "date" ? "" : false } : parse("", { cell: true });
+  return near?.kind === "date" || near?.kind === "yes" ? { kind: near.kind, value: near.kind === "date" ? "" : null } : parse("", { cell: true });
 }
 
 /** The text to write for `value` in the way `was` was written. */

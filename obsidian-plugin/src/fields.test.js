@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { convert, emptyLike, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
+import { convert, emptyLike, mixesMoney, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
 
 const en = { group: ",", dot: "." }, de = { group: ".", dot: "," };
 const change = (text, value, unit) => { const f = parse(text, { cell: true }); return write(f, value, unit ?? f.unit); };
@@ -79,4 +79,19 @@ test("a unit can be typed with the number", () => {
   assert.deepEqual(readAmount("$1,200.50", en), { value: "1200.50", unit: "USD" });
   assert.deepEqual(readAmount("12%", en), { value: "12", unit: "%" });
   for (const t of ["300", "kWh", "x", "$5USD x"]) assert.equal(readAmount(t, en), null, t);
+});
+
+test("an amount per unit converts by its unit, never by its currency", () => {
+  const per = { "EUR.kWh^-1": 1 / 3.6e6, "EUR.MWh^-1": 1 / 3.6e9, "EUR.J^-1": 1, "USD.kWh^-1": 1 };
+  const more = { of: (u) => (per[u] ? { symbol: u, dims: "money per energy", kind: "" } : units.of(u)), all: units.all };
+  assert.deepEqual(unitsBeside("EUR.kWh^-1", more), ["EUR.kWh^-1", "USD.kWh^-1", "EUR.J^-1", "EUR.MWh^-1"]);
+  assert.deepEqual(convert("0.3", "EUR.kWh^-1", "EUR.MWh^-1", more, () => 300.00000000000006), { text: "300", about: false });
+  assert.equal(convert("0.3", "EUR.kWh^-1", "USD.kWh^-1", more, () => 1), null);
+});
+
+test("a mix of currencies is noticed", () => {
+  const is = (u) => ["USD", "EUR"].includes(u);
+  assert.ok(mixesMoney("$5 + 5EUR", is));
+  assert.ok(mixesMoney("5USD + 5€", is));
+  assert.ok(!mixesMoney("$5 + 5USD + ABC", is));
 });

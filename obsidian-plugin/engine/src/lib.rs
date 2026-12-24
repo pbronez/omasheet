@@ -1,6 +1,7 @@
 use omasheet_engine::Options;
 use omasheet_md::{Format, render};
 use siquant::{Registry, Scope, Unit};
+use std::sync::OnceLock;
 static mut LAST: String = String::new();
 #[unsafe(no_mangle)]
 pub extern "C" fn alloc(n: usize) -> *mut u8 {
@@ -106,6 +107,24 @@ fn line(symbol: &str, unit: &Unit, group: &str) -> String {
         name(symbol),
         unit.dims()
     )
+}
+/// Sets the exchange rates: the built-in ones with `shift` 0, and otherwise
+/// ones moved by it, each currency by another amount. What a note comes to
+/// differs between the two only where it depends on a rate. The date of the
+/// built-in rates is the answer.
+#[unsafe(no_mangle)]
+pub extern "C" fn shift_rates(shift: f64) {
+    static BUILT_IN: OnceLock<(String, Vec<(String, f64)>)> = OnceLock::new();
+    let reg = Registry::builtin();
+    let (date, rates) = BUILT_IN.get_or_init(|| {
+        let codes = reg.units().filter(|u| u.currency && u.symbol != "USD");
+        let rates = codes.filter_map(|u| Some((u.symbol.to_lowercase(), reg.rate(u.symbol)?)));
+        (reg.rates_as_of(), rates.collect())
+    });
+    let moved = rates.iter().enumerate();
+    let moved = moved.map(|(n, (code, r))| (code.as_str(), r * (1.0 + shift * (n + 1) as f64)));
+    reg.set_rates(date, moved);
+    unsafe { LAST = date.clone() };
 }
 /// `kilogram` for `kg`; nothing for a unit made of others, as `m.s^-1` is.
 fn name(symbol: &str) -> String {

@@ -63,6 +63,10 @@ button.omxp-fix { height: 24px; padding: 0 8px; margin-left: 8px; font-size: 0.9
 .omxp-bar .omxp-field { display: flex; }
 .omxp-bar .omxp-field input:not([type="checkbox"]) { flex: 1 1 0; width: 0; max-width: none; padding: 0 10px; }
 .is-phone .omxp-field button { padding: 0 12px; }
-.is-phone .omxp-open { background: var(--background-modifier-hover); border-radius: 4px; }
+.omxp-fields .omxp-open, .omxp-fields .omxp-open:hover { background: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.22) !important; box-shadow: inset 0 0 0 2px var(--interactive-accent); border-radius: 4px; }
+.omxp-field select { height: 32px; font-size: 16px; }
+.omxp-bar .omxp-field select { flex: 1 1 0; height: 40px; }
+.omxp-dated { color: var(--text-warning, var(--text-accent)); font-weight: 600; margin-left: 1px; }
+.omxp-dates { margin: 6px 0 4px; font-size: var(--font-ui-smaller); color: var(--text-muted); white-space: normal; }
 .omxp-found { display: flex; justify-content: space-between; gap: 12px; }
 .omxp-pop code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
