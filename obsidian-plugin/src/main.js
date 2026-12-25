@@ -8,7 +8,7 @@ import * as glue from "../build/omasheet_obsidian_engine.js";
 import packed from "../build/engine.b64";
 import rates from "../build/rates.json";
 import { money as moneyText, isBrief, isCurrency, isOmx, separators } from "./money.js";
-import { convert, emptyLike, mixesMoney, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
+import { convert, emptyLike, mixesMoney, mixIn, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
 
 let engine, compiled;
 async function start() {
@@ -181,6 +181,7 @@ function compute(text) {
       // What comes out differently at other exchange rates depends on the built-in ones, which are old.
       if (mixesMoney(doc.join("\n"), isCurrency)) { engine.shift_rates(1); try { const o = calc(doc.join("\n")); other = o.ok ? read(o.out) : now.map(() => ({})); } finally { engine.shift_rates(0); } }
       good.forEach((i, k) => vals.set(i, { ...now[k], dated: !!other && other[k].text !== now[k].text }));
+      for (const i of good) if (i.kind === "const" && vals.get(i).dated) { const mix = mixIn(i.expr, (n) => vals.get(names.get(n)?.[0])?.text, isCurrency), into = /[A-Z]{3}$/.exec(vals.get(i).text)?.[0]; if (mix.length > 1 && mix.includes(into)) vals.get(i).mix = { of: mix, into }; }
       break;
     }
     let any = false;
@@ -262,8 +263,17 @@ const show = (el, r, brief) => {
 };
 const oldRates = () => {
   const from = ratesDate(), days = Math.round((Date.now() - from) / 864e5), age = days > 1 ? `, ${days} days old` : "";
-  return `Uses saved exchange rates from ${from.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}${age}. They are not live.`;
+  return `Uses saved exchange rates from ${from.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}${age}, published by currency-api. They are not live.`;
 };
+// The same, with links to the rates of that day and to who publishes them.
+function rateNote(el) {
+  const day = ratesDate(), iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+  const to = { "exchange rates": `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${iso}/v1/currencies/usd.json`, "currency-api": "https://github.com/fawazahmed0/exchange-api" };
+  for (const t of oldRates().split(/(exchange rates|currency-api)/)) {
+    if (!to[t]) { el.appendText(t); continue; }
+    const a = el.createEl("a", { text: t, href: to[t], cls: "external-link", attr: { target: "_blank", rel: "noopener" } }); a.addEventListener("click", (e) => e.stopPropagation());
+  }
+}
 // Tells `on` what a tap on each drawn cell is about: a `formula` of its column, a value as it is `written`, or only its `row`.
 function cellTaps(el, item, on, field) {
   const t = tableOf(item), trs = [...el.querySelectorAll("tbody tr")]; if (!t) return;
@@ -329,8 +339,7 @@ function openField(host, f, o) {
       const label = (t, section) => menu.addItem((i) => i.setTitle(t).setIsLabel(true).setSection(section));
       label(`Keep ${said(v)}, change the unit`, "unit"); for (const u of beside) menu.addItem((i) => i.setTitle(u || "no unit").setChecked(u === from).setSection("unit").onClick(() => pick(v, u)));
       menu.addItem((i) => i.setTitle(money ? "More currencies…" : "More units…").setSection("unit").onClick(() => search(false)));
-      if (money) label("Converting money needs today's rates, which this version doesn't have", "convert");
-      else { for (const u of beside) { const n = to(u); if (n) menu.addItem((i) => i.setTitle(n.title).setSection("convert").onClick(() => pick(n.text, u))); } if (from && from !== "%") menu.addItem((i) => i.setTitle("Convert to another unit…").setSection("convert").onClick(() => search(true))); }
+      if (!money) { for (const u of beside) { const n = to(u); if (n) menu.addItem((i) => i.setTitle(n.title).setSection("convert").onClick(() => pick(n.text, u))); } if (from && from !== "%") menu.addItem((i) => i.setTitle("Convert to another unit…").setSection("convert").onClick(() => search(true))); }
       menu.onHide(back); menu.showAtMouseEvent(e);
     });
     chip.addClass("omxp-unit"); input.addEventListener("input", () => { const u = read()?.unit; if (u) chip.setText(`${u} ▾`); });
@@ -369,9 +378,9 @@ function unworked(host, item, r) {
   }
 }
 // A note beside a value, with a button that leads somewhere.
-function pop(anchor, head, text, label, run, code) {
+function pop(anchor, head, text, label, run, code, more) {
   document.querySelectorAll(".omxp-pop").forEach((x) => x.remove());
-  const el = document.body.createDiv({ cls: "omxp-pop" }); el.createDiv({ text: head, cls: "omxp-pop-head" }); el.createEl(code ? "code" : "div", { text });
+  const el = document.body.createDiv({ cls: "omxp-pop" }); el.createDiv({ text: head, cls: "omxp-pop-head" }); if (typeof text === "function") text(el.createDiv()); else el.createEl(code ? "code" : "div", { text }); more?.(el, () => shut());
   const shut = (e) => { if (e && el.contains(e.target)) return; el.remove(); document.removeEventListener("pointerdown", shut, true); };
   if (label) { const b = el.createDiv().createEl("button", { text: label, cls: "mod-cta" }); b.addEventListener("click", () => { shut(); run(); }); }
   const a = anchor.getBoundingClientRect(), w = el.getBoundingClientRect(); el.style.left = `${Math.max(8, Math.min(a.left, innerWidth - w.width - 8))}px`; el.style.top = `${a.bottom + w.height + 12 > innerHeight ? Math.max(8, a.top - w.height - 6) : a.bottom + 6}px`;
@@ -381,7 +390,7 @@ function pop(anchor, head, text, label, run, code) {
 const explain = (anchor, r, name, go) => pop(anchor, r.state === "waits" ? `This needs ${name}, which has a mistake.` : "This can't be calculated.", r.reason || r.text, r.state === "waits" ? `Go to ${name}` : "Edit it", () => go(r.why, r.line || 0));
 // A value in a sentence. A mistake there is short, so the sentence can still be read, and a tap explains it.
 function inline(el, f, m, go) {
-  const r = m.res(f); show(el, r, briefIn(m)); if (r.state === "ok") { el.onclick = null; if (r.dated) { el.onmousedown = (ev) => ev.preventDefault(); el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); pop(el, "Saved exchange rates", oldRates()); }; } return; }
+  const r = m.res(f); show(el, r, briefIn(m)); if (r.state === "ok") { el.onclick = null; if (r.dated) { el.onmousedown = (ev) => ev.preventDefault(); el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); pop(el, "Saved exchange rates", rateNote); }; } return; }
   const e = f.expr.trim(); el.addClass("omxp-chip"); el.setText(r.state === "waits" ? `⚠ ${r.text}` : `⚠ ${e.length > 24 ? e.slice(0, 23) + "…" : e || "empty"}`);
   el.onmousedown = (ev) => ev.preventDefault(); // or the tap would also open the expression
   el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); explain(el, r, r.why.name, go); };
@@ -401,7 +410,7 @@ function draw(el, m, bi, go, edit) {
   const source = (e, n, ch) => go && tap(e, () => { watch(`block tapped, line ${n}`); go(n, ch); });
   // With fields on, a tap never opens the source by itself. On what can't be typed over, it says what is there and offers to.
   const on = (e, n, ch) => { if (!edit) source(e, n, ch); };
-  const calculated = (e, name, formula, n, ch) => { if (edit) { e.addClass("omxp-calc"); tap(e, () => pop(e, `${name} is calculated`, formula, "Edit the formula", () => go(n, ch), true)); } };
+  const calculated = (e, name, formula, n, ch, more) => { if (edit) { e.addClass("omxp-calc"); tap(e, () => pop(e, `${name} is calculated`, formula, "Edit the formula", () => go(n, ch), true, more)); } };
   const mistaken = (e, r) => { if (edit) tap(e, () => explain(e, r, r.why.name, edit.lead)); };
   // While a field is typed in, everything else in the block shows what it would come to.
   const look = (chs) => { const now = chs ? edit.seen(chs) : m; if (now.blocks[bi]?.items.length !== b.items.length) return; values.forEach(([k, up]) => up(now.res(now.blocks[bi].items[k]))); };
@@ -435,7 +444,10 @@ function draw(el, m, bi, go, edit) {
       t ||= el.createEl("table", { cls: "omxp" }); const tr = t.createEl("tr"); on(tr, at(i));
       tr.createEl("td", { text: i.name, cls: "omxp-n" }); const td = tr.createEl("td", { cls: "omxp-c" }), v = td.createSpan(); show(v, r, brief); if (r.fix && edit0) fixes(td, r.fix, use);
       const c = CONST.exec(i.lines[0].text), a = c[1].length + c[3].length, can = r.state === "ok" && m.input(i) && field(td, `${at(i)}:0`, at(i), a, a + c[4].length, c[4], i.name);
-      if (!can) { if (r.state === "ok") calculated(td, i.name, c[4], at(i), a + c[4].length); else mistaken(td, r); }
+      if (!can) { if (r.state === "ok") calculated(td, i.name, c[4], at(i), a + c[4].length, r.mix && ((p, shut) => {
+        p.createDiv({ text: `This mixes ${r.mix.of.join(" and ")}, and the result is in ${r.mix.into}.`, cls: "omxp-mix" });
+        const said = `(${c[4].trim()}).to('${r.mix.into}')`; p.createDiv().createEl("button", { text: `Write .to('${r.mix.into}')` }).addEventListener("click", () => { shut(); edit.put([{ line: at(i), a, z: a + c[4].length, text: said }]); });
+      })); else mistaken(td, r); }
       if (can && /^(true|false)$/.test(c[4])) { v.empty(); const x = v.createEl("input", { type: "checkbox", attr: { "aria-label": i.name } }); x.checked = c[4] === "true"; x.tabIndex = -1; x.style.pointerEvents = "none"; }
       values.push([n, (r) => { if (!td.querySelector("input")) show(v, r, brief); }]); return;
     }
@@ -457,7 +469,7 @@ function draw(el, m, bi, go, edit) {
     }
     if (r.state !== "ok") { t = null; const s = el.createDiv().createSpan(); show(s, r); on(s, at(i)); mistaken(s, r); }
   });
-  if (b.items.some((i) => m.res(i).dated)) { const d = el.createDiv({ cls: "omxp-dates" }); d.createSpan({ text: "*", cls: "omxp-dated" }); d.appendText(` ${oldRates()}`); }
+  if (b.items.some((i) => m.res(i).dated)) { const d = el.createDiv({ cls: "omxp-dates" }); d.createSpan({ text: "*", cls: "omxp-dated" }); d.appendText(" "); rateNote(d); }
   if (!b.items.length) el.createSpan({ text: "Empty Omasheet block", cls: "omxp-waits" });
   if (!b.items.length) source(el, null);
   if (go) { const e = el.createEl("button", { cls: "omxp-edit clickable-icon", attr: { "aria-label": "Edit the source" } }); setIcon(e, "pencil"); source(e, null); on(el, null); }
