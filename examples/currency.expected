@@ -1,21 +1,21 @@
 sheet Literals
 
 Name    | Value
---------|-------------
-dollars | 5.00USD
-euros   | 5.50EUR
-pounds  | 100.00GBP
-yen     | 1000.00JPY
-after   | 5.00EUR
-code    | 5.00GBP
-bitcoin | 0.0010000BTC
-owed    | -5.00USD
+--------|--------------
+dollars | 5.00 USD
+euros   | 5.50 EUR
+pounds  | 100.00 GBP
+yen     | 1,000.00 JPY
+after   | 5.00 EUR
+code    | 5.00 GBP
+bitcoin | 0.0010000 BTC
+owed    | -5.00 USD
 
 sheet Conversions
 
 Name        | Value
 ------------|-------------
-sum         | 8USD
+sum         | 8.00 USD
 same money  | true
 per kilo    | 6USD⋅kg⁻¹
 data a buck | 0.2GiB⋅USD⁻¹

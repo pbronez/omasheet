@@ -119,6 +119,7 @@ The Quantity lists above, with these after the first two lines.
 | `<CUR>` | code in head, 2 places |
 | `$<CUR>` | symbol in each row |
 | `$<CUR>; '.0f` | grouped, no places |
+| `*$<CUR>` | short: 950.25, 706k, 1.3M |
 | `$><CUR>` | symbol after |
 | `<CUR>; .4f` | four places |
 | `v<CUR>` | code in each row |

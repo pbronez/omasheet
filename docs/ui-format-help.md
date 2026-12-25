@@ -141,6 +141,7 @@ Types by Group:
 | `$` | symbol before | `$EUR → €4.55` |
 | `$>` | symbol after | `$>JPY; .0f → 144¥` |
 | `$>_` | symbol after + space | `$>_JPY; .0f → 144 ¥` |
+| `*` | short: k, M, B or T | `*$USD → $950.25, $706k, $1.3M` |
 
 ## Datetime
 
