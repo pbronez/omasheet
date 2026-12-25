@@ -106,7 +106,7 @@ brew install --cask pbronez/omasheet/omasheet-app
 
 Homebrew asks you to trust the cask the first time: answer `y`. It puts
 `Omasheet.app` in Applications and the `omasheet` command on your PATH.
-It needs Apple silicon and, for now, macOS 27.2 or later.
+It needs Apple silicon and macOS 14.4 or later.
 
 **Update:** `brew update && brew upgrade omasheet-app`
 

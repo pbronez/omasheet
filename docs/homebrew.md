@@ -9,7 +9,7 @@ There are two ways. Use one, not both:
 | Installing and upgrading | Downloads the finished app | Compiles it on your Mac, in about 5 minutes on a fast one |
 | Signed and notarized | Yes | No |
 | Qt | Inside the app | Homebrew's |
-| Needs | Apple silicon, and for now macOS 27.2 or later. Releases built on GitHub, once there are any, should need only macOS 15 | Apple silicon. On Intel, Homebrew has to compile Qt too, which takes hours |
+| Needs | Apple silicon and macOS 14.4 or later | Apple silicon. On Intel, Homebrew has to compile Qt too, which takes hours |
 
 ## Install the app
 
