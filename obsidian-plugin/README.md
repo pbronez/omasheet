@@ -19,6 +19,7 @@ It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issue
 - A mistyped unit gets a button with the right one: `kwh` offers `kWh`.
 - In the source, Enter and Tab move from cell to cell as well, so the pipes need no typing.
 - `{{ total }}` in a sentence shows the value.
+- Exporting a note to PDF, with Obsidian's own command, prints the results.
 - Only a note with an `omx` block or the property `omx: true` is calculated, so `{{date}}` in a template is left alone.
 - Money is short, `$1.5k`, `$706k` or `$1.3M`, and in full while you edit it. See below.
 

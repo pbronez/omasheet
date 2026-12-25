@@ -135,17 +135,18 @@ function scan(text, part) {
   const inS = (i) => skip.find(([a, b]) => i >= a && i < b);
   const code = /(`+)(?!`)([^\n]*?[^`])\1(?!`)/g;
   while ((m = code.exec(text))) if (!inS(m.index)) skip.push([m.index, m.index + m[0].length]);
-  const found = []; let at = 0, o;
+  const found = [], asis = []; let at = 0, o;
   while ((o = text.indexOf("{{", at)) >= 0) {
     const s = inS(o); if (s) { at = Math.max(s[1], o + 2); continue; }
     const c = text.indexOf("}}", o + 2);
+    if (c > 0 && text[o - 1] === "\\") asis.push({ from: o, expr: text.slice(o + 2, c) });
     if (c < 0 || text[o - 1] === "\\" || text.slice(o + 2, c).includes("\n\n")) { at = o + 2; continue; }
     found.push({ kind: "inline", from: o, to: c + 2, expr: text.slice(o + 2, c) }); at = c + 2;
   }
   const opt = (k) => (new RegExp(`^${k}:\\s*(\\w+)`, "m").exec(fm?.[0] || "") || [])[1];
   // A note is only calculated if it asks to be, so {{date}} in a template is left alone.
   const on = part || blocks.length || opt("omx") === "true";
-  return { text, found: on ? found : [], blocks, money: opt("omx-money") };
+  return { text, found: on ? found : [], asis, blocks, money: opt("omx-money") };
 }
 const uses = (expr, name) => new RegExp(`(?<![\\p{L}\\p{N}_.])${name}(?![\\p{L}\\p{N}_])`, "u").test(expr.replace(/'[^']*'/g, ""));
 
@@ -544,6 +545,7 @@ export default class extends Plugin {
   // ---------- Reading view ----------
   async reading(el, ctx) {
     const info = ctx.getSectionInfo(el), file = this.app.vault.getFileByPath(ctx.sourcePath);
+    if (!info && file?.extension === "md" && el.closest(".print")) return this.printed(el, file);
     if (!info || !file) { if (el.textContent.includes("{{")) { ctx.addChild(new MarkdownRenderChild(el)); this.late(el, ctx.sourcePath, 0); } return; }
     const full = info.text.startsWith("---") || info.lineStart === 0 ? info.text : await this.app.vault.cachedRead(file), m = model(full);
     const code = el.querySelector("pre > code.language-omx");
@@ -576,6 +578,32 @@ export default class extends Plugin {
     }
     const src = info.text.split("\n").slice(info.lineStart, info.lineEnd + 1).join("\n"), f = m.found.length ? scan(src, true).found : [];
     if (f.length) await this.swap(el, src, f, ctx.sourcePath, m);
+  }
+  // An export to PDF comes as one piece, a whole note or an embedded part of one, and Obsidian can't say where in the note it is.
+  // It waits for this to finish, and then takes the page as it stands, so nothing here can be tapped or changes later.
+  async printed(el, file) {
+    const m = model(await this.app.vault.cachedRead(file)), used = new Set(), inside = el.closest(".internal-embed");
+    const all = (what) => [...el.querySelectorAll(what)].filter((e) => e.closest(".internal-embed") === inside); // an embedded note gets its own turn
+    for (const code of all("pre > code.language-omx")) {
+      const src = code.textContent.replace(/\n$/, ""), same = m.blocks.filter((b) => b.source === src), b = same.find((b) => !used.has(b)) || same[0]; if (!b) continue;
+      used.add(b); const box = createDiv(); code.parentElement.replaceWith(box); draw(box, m, m.blocks.indexOf(b), null, null);
+    }
+    if (!m.found.length) return;
+    const texts = "p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, .callout-title-inner", hits = [];
+    for (const part of all(texts)) {
+      const mine = (n) => n.parentElement.closest(texts) === part && !n.parentElement.closest("code, pre, .math, .omxp-box");
+      const w = el.ownerDocument.createTreeWalker(part, NodeFilter.SHOW_TEXT), nodes = []; let n, text = ""; while ((n = w.nextNode())) if (mine(n)) { nodes.push([text.length, n]); text += n.data; }
+      const place = (i, end) => { const [from, n] = nodes.findLast(([a]) => (end ? a < i : a <= i)); return [n, i - from]; };
+      for (const h of text.matchAll(/\{\{([\s\S]*?)\}\}/g)) hits.push({ expr: h[1], from: place(h.index), to: place(h.index + h[0].length, true) });
+    }
+    // Which of the note's values each one is: they come in the note's order, among those written with a backslash to stay as they are.
+    // What Markdown made of the text between the braces may lack its asterisks, underscores and backslashes.
+    const bare = (t) => t.replace(/[*_\\]|\s+/g, ""), order = [...m.found, ...m.asis].sort((a, b) => a.from - b.from);
+    const first = order.findIndex((_, k) => hits.every((h, i) => order[k + i] && bare(order[k + i].expr) === bare(h.expr)));
+    hits.forEach((h, i) => (h.item = first < 0 ? m.found.find((f) => bare(f.expr) === bare(h.expr)) : order[first + i]));
+    for (const h of hits.reverse()) if (h.item?.kind === "inline") { // from the end, so the places before it stay right
+      const r = el.ownerDocument.createRange(), s = createSpan(); r.setStart(...h.from); r.setEnd(...h.to); r.deleteContents(); inline(s, h.item, m, () => {}); r.insertNode(s);
+    }
   }
   async enter(path, bi, n, ch) {
     const v = this.app.workspace.getActiveViewOfType(MarkdownView); if (!v || v.file?.path !== path) return;
