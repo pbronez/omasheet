@@ -51,7 +51,7 @@ const moneyIn = (unit, units) => unit.split(".").filter((p) => units.of(p.split(
 /** Whether a text names two currencies or more, by sign or by code. */
 export const mixesMoney = (text, isCurrency) => new Set([...text.matchAll(/[$€£¥₹]|(?<![A-Za-z_])[A-Z]{3}(?![A-Za-z_])/g)].map((m) => SIGN[m[0]] ?? m[0]).filter(isCurrency)).size > 1;
 
-/** The same amount in another unit. `ask(n, from, to)` converts what measures the same thing. One currency is never converted to another here: `.to('USD')` in a formula does that. */
+/** The same amount in another unit. `ask(n, from, to)` converts what measures the same thing. One currency is never converted to another here. */
 export function convert(n, from, to, units, ask) {
   if (from === to) return null;
   if (from === "" && to === "%") return tidy(Number(n) * 100);

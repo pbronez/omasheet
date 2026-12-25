@@ -7,9 +7,9 @@ It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issue
 ## What it does
 
 - A block shows its results. A value with a dotted line under it can be changed where it stands: tap it and type, and what follows from it changes as you type. Only the pencil and the **Edit** buttons open the source, or the arrow keys. Tapping a calculated value shows its formula.
-- Picking another unit keeps the number. Only **Convert to** changes a number, and it is offered for every unit that measures the same thing. Picking another currency only changes the currency. To convert money, write it in the formula: `(flight + hotel).to('USD')`. A price per unit converts by its unit: `0.30EUR.kWh^-1` becomes `300EUR.MWh^-1`.
+- Picking another unit keeps the number. Only **Convert to** changes a number, and it is offered for every unit that measures the same thing. Picking another currency only changes the currency. A price per unit converts by its unit: `0.30EUR.kWh^-1` becomes `300EUR.MWh^-1`.
 - The unit menu shows the everyday units of that kind and those the note already uses. **More units…** searches every unit and currency Omasheet knows.
-- A result that needs an exchange rate has a star, and the block warns that the rates are saved ones, with their date, their age and a link to them. They are the latest from the day the plugin was built. [Live rates](https://github.com/pbronez/omasheet/issues/50) come later. Where a formula mixes currencies the first one decides, as in Omasheet. Write `.to` to choose another.
+- A result that needs an exchange rate has a star, and the block warns that the rates are saved ones, with their date, their age and a link to them. They are the latest from the day the plugin was built. [Live rates](https://github.com/pbronez/omasheet/issues/50) come later. Where a formula mixes currencies the first one decides, as in Omasheet.
 - A checkbox changes with a tap. True or false in a table opens a menu first, as a cell is easily hit by accident.
 - Enter, Tab or **Next** goes to the next cell, and adds a row after the last one. An empty cell takes the unit of its column.
 - The **Edit values in the table** setting is on to start with. Turned off, a tap opens the source with the cursor in the value or the cell that was tapped.
