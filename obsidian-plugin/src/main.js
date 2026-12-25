@@ -6,6 +6,7 @@ import { StateField, StateEffect, EditorState, Prec, Transaction } from "@codemi
 import { gunzipSync } from "fflate";
 import * as glue from "../build/omasheet_obsidian_engine.js";
 import packed from "../build/engine.b64";
+import rates from "../build/rates.json";
 import { money as moneyText, isBrief, isCurrency, isOmx, separators } from "./money.js";
 import { convert, emptyLike, mixesMoney, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
 
@@ -13,6 +14,7 @@ let engine, compiled;
 async function start() {
   const t = atob(packed), z = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) z[i] = t.charCodeAt(i);
   compiled = await WebAssembly.compile(gunzipSync(z)); engine = glue.initSync({ module: compiled });
+  tell(JSON.stringify(rates), (p, n) => engine.set_rates(p, n)); // those of the day the plugin was built
 }
 function calc(md) {
   try { return run(md); } catch (e) { // it stopped part way: start afresh, and say so rather than show an old result
@@ -36,7 +38,7 @@ const units = {
   get all() { const all = askUnits("list").split("\n").map(unitFrom); Object.defineProperty(this, "all", { value: all }); return all; },
 };
 const converted = (n, from, to) => convert(n, from, to, units, (...a) => { const v = askUnits("convert", ...a); return v === null ? null : Number(v); });
-const ratesOf = () => { engine.shift_rates(0); return new Date(`${said()}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }); };
+const ratesDate = () => { engine.shift_rates(0); return new Date(`${said()}T12:00`); };
 const isUnit = (u) => u === "%" || !!units.of(u);
 
 // ---------- a sheet's own table, as it is written ----------
@@ -258,7 +260,10 @@ const show = (el, r, brief) => {
   el.setText(p.text); if (p.full) { el.title = p.full; el.setAttribute("aria-label", p.full); } else el.removeAttribute("aria-label");
   if (r.dated) el.createSpan({ text: "*", cls: "omxp-dated", attr: { title: oldRates() } });
 };
-const oldRates = () => `Uses exchange rates of ${ratesOf()}. This version can't fetch newer ones.`;
+const oldRates = () => {
+  const from = ratesDate(), days = Math.round((Date.now() - from) / 864e5), age = days > 1 ? `, ${days} days old` : "";
+  return `Uses saved exchange rates from ${from.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}${age}. They are not live.`;
+};
 // Tells `on` what a tap on each drawn cell is about: a `formula` of its column, a value as it is `written`, or only its `row`.
 function cellTaps(el, item, on, field) {
   const t = tableOf(item), trs = [...el.querySelectorAll("tbody tr")]; if (!t) return;
@@ -376,7 +381,7 @@ function pop(anchor, head, text, label, run, code) {
 const explain = (anchor, r, name, go) => pop(anchor, r.state === "waits" ? `This needs ${name}, which has a mistake.` : "This can't be calculated.", r.reason || r.text, r.state === "waits" ? `Go to ${name}` : "Edit it", () => go(r.why, r.line || 0));
 // A value in a sentence. A mistake there is short, so the sentence can still be read, and a tap explains it.
 function inline(el, f, m, go) {
-  const r = m.res(f); show(el, r, briefIn(m)); if (r.state === "ok") { el.onclick = null; if (r.dated) { el.onmousedown = (ev) => ev.preventDefault(); el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); pop(el, "Not at today's rates", oldRates()); }; } return; }
+  const r = m.res(f); show(el, r, briefIn(m)); if (r.state === "ok") { el.onclick = null; if (r.dated) { el.onmousedown = (ev) => ev.preventDefault(); el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); pop(el, "Saved exchange rates", oldRates()); }; } return; }
   const e = f.expr.trim(); el.addClass("omxp-chip"); el.setText(r.state === "waits" ? `⚠ ${r.text}` : `⚠ ${e.length > 24 ? e.slice(0, 23) + "…" : e || "empty"}`);
   el.onmousedown = (ev) => ev.preventDefault(); // or the tap would also open the expression
   el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); explain(el, r, r.why.name, go); };
@@ -452,7 +457,7 @@ function draw(el, m, bi, go, edit) {
     }
     if (r.state !== "ok") { t = null; const s = el.createDiv().createSpan(); show(s, r); on(s, at(i)); mistaken(s, r); }
   });
-  if (b.items.some((i) => m.res(i).dated)) el.createDiv({ text: `* ${oldRates()}`, cls: "omxp-dates" });
+  if (b.items.some((i) => m.res(i).dated)) { const d = el.createDiv({ cls: "omxp-dates" }); d.createSpan({ text: "*", cls: "omxp-dated" }); d.appendText(` ${oldRates()}`); }
   if (!b.items.length) el.createSpan({ text: "Empty Omasheet block", cls: "omxp-waits" });
   if (!b.items.length) source(el, null);
   if (go) { const e = el.createEl("button", { cls: "omxp-edit clickable-icon", attr: { "aria-label": "Edit the source" } }); setIcon(e, "pencil"); source(e, null); on(el, null); }

@@ -1,7 +1,7 @@
 use omasheet_engine::Options;
 use omasheet_md::{Format, render};
 use siquant::{Registry, Scope, Unit};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 static mut LAST: String = String::new();
 #[unsafe(no_mangle)]
 pub extern "C" fn alloc(n: usize) -> *mut u8 {
@@ -108,15 +108,30 @@ fn line(symbol: &str, unit: &Unit, group: &str) -> String {
         unit.dims()
     )
 }
-/// Sets the exchange rates: the built-in ones with `shift` 0, and otherwise
+/// The exchange rates in use and their date, as [`shift_rates`] found them.
+static RATES: Mutex<Option<(String, Vec<(String, f64)>)>> = Mutex::new(None);
+/// Puts the exchange rates in `n` bytes of JSON at `p` (freed here) in use, in
+/// the form currency-api serves them. Returns how many, 0 when it can't read
+/// them and the ones before stay.
+#[unsafe(no_mangle)]
+pub extern "C" fn set_rates(p: *mut u8, n: usize) -> u32 {
+    let text = unsafe { String::from_utf8_unchecked(Vec::from_raw_parts(p, n, n)) };
+    let Ok((date, rates, _)) = omasheet_engine::rates::parse(&text) else {
+        return 0;
+    };
+    *RATES.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let rates = rates.iter().map(|(code, r)| (code.as_str(), *r));
+    Registry::builtin().set_rates(&date, rates) as u32
+}
+/// Sets the exchange rates: the ones in use with `shift` 0, and otherwise
 /// ones moved by it, each currency by another amount. What a note comes to
 /// differs between the two only where it depends on a rate. The date of the
-/// built-in rates is the answer.
+/// rates in use is the answer.
 #[unsafe(no_mangle)]
 pub extern "C" fn shift_rates(shift: f64) {
-    static BUILT_IN: OnceLock<(String, Vec<(String, f64)>)> = OnceLock::new();
     let reg = Registry::builtin();
-    let (date, rates) = BUILT_IN.get_or_init(|| {
+    let mut kept = RATES.lock().unwrap_or_else(|e| e.into_inner());
+    let (date, rates) = kept.get_or_insert_with(|| {
         let codes = reg.units().filter(|u| u.currency && u.symbol != "USD");
         let rates = codes.filter_map(|u| Some((u.symbol.to_lowercase(), reg.rate(u.symbol)?)));
         (reg.rates_as_of(), rates.collect())
