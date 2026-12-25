@@ -6,12 +6,20 @@ It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issue
 
 ## What it does
 
-- A block shows its results. Tap one to edit its source, with the cursor in the value or the cell that was tapped.
+- A block shows its results. A value with a dotted line under it can be changed where it stands: tap it and type, and what follows from it changes as you type. Only the pencil and the **Edit** buttons open the source, or the arrow keys. Tapping a calculated value shows its formula.
+- Picking another unit keeps the number. Only **Convert to** changes a number, and it is offered for every unit that measures the same thing. Picking another currency only changes the currency. A price per unit converts by its unit: `0.30EUR.kWh^-1` becomes `300EUR.MWh^-1`.
+- The unit menu shows the everyday units of that kind and those the note already uses. **More units…** searches every unit and currency Omasheet knows.
+- A result that needs an exchange rate has a star, and the block says from which date, with a link to the rates. They are the latest from the day the plugin was built. [Live rates](https://github.com/pbronez/omasheet/issues/50) come later. Where a formula mixes currencies the first one decides, as in Omasheet.
+- Tapping true or false opens a menu with both, as a tap alone is too easily an accident.
+- On a phone, putting the keyboard away finishes a field, as **Done** does.
+- Enter, Tab or **Next** goes to the next cell, and adds a row after the last one. An empty cell takes the unit of its column.
+- The **Edit values in the table** setting is on to start with. Turned off, a tap opens the source with the cursor in the value or the cell that was tapped.
 - Each formula shows its result after an arrow as you type, and the sheets of the block are drawn below it.
-- A mistake stops its own line and what depends on it, and nothing else in the note.
+- A mistake stops its own line and what depends on it, and nothing else in the note. In a sentence it shows as a small mark that explains itself when tapped.
 - A mistyped unit gets a button with the right one: `kwh` offers `kWh`.
-- Enter and Tab move from cell to cell, and add a row after the last one, so the pipes need no typing.
+- In the source, Enter and Tab move from cell to cell as well, so the pipes need no typing.
 - `{{ total }}` in a sentence shows the value.
+- Only a note with an `omx` block or the property `omx: true` is calculated, so `{{date}}` in a template is left alone.
 - Money is short, `$1.5k`, `$706k` or `$1.3M`, and in full while you edit it. See below.
 
 ## Brief money
@@ -41,6 +49,8 @@ npm run build
 npm test
 ```
 
+`npm run build` also fetches the latest exchange rates. Without a network it says so and keeps the newest it has.
+
 Copy `dist/` into a vault you can afford to lose, as `.obsidian/plugins/omasheet-prototype/`, and turn the plugin on in Obsidian's settings. Use editing view with source mode off.
 
 ## How it is put together
@@ -48,10 +58,13 @@ Copy `dist/` into a vault you can afford to lose, as `.obsidian/plugins/omasheet
 - `engine/`: a small crate around `omasheet-md` that renders a note.
 - `src/main.js`: finds the blocks and values of a note, has the engine calculate them, and draws them in both views.
 - `src/money.js`: how an amount of money is shown, with its tests beside it. `src/currencies.js` lists the currencies Omasheet knows.
+- `src/fields.js`: takes a written value apart for editing and writes it back the same way, with its tests beside it.
 - `omasheet-engine` and `omasheet-md` have a `columnar` feature, on by default, that holds everything needing Polars. The plugin turns it off.
 
 ## Not done
 
 - It has been tried on Obsidian 1.15.1 only, on a Mac, an iPhone and Linux.
-- Only the display of money has automated tests.
+- Only the display of money and the reading of fields have automated tests.
+- A note can't use values from an `.omx` file. See [the issue](https://github.com/pbronez/omasheet/issues/47).
+- Whole rows and columns can only be added or deleted in the source, apart from a new last row. See [the issue](https://github.com/pbronez/omasheet/issues/51).
 - Footnotes in reading view, and `{{` in LaTeX, do not work yet.

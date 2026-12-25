@@ -1,6 +1,9 @@
 // Bundles the plugin into dist/, ready to copy to .obsidian/plugins/omasheet-prototype/ of a vault.
 import { copyFileSync } from "node:fs";
 import { build } from "esbuild";
+import { updateRates } from "./rates.mjs";
+
+updateRates();
 
 await build({
   entryPoints: ["src/main.js"],
