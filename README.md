@@ -97,6 +97,26 @@ Filter, `sort`, `group_by`, `agg`, `select`, `apply`, etc. run as Polars queries
 
 ## Install
 
+**macOS, with Homebrew:** a signed app, notarized by Apple, from this fork.
+
+```sh
+brew tap pbronez/omasheet https://github.com/pbronez/omasheet
+brew install --cask pbronez/omasheet/omasheet-app
+```
+
+Homebrew asks you to trust the cask the first time: answer `y`. It puts
+`Omasheet.app` in Applications and the `omasheet` command on your PATH.
+It needs Apple silicon and macOS 14.4 or later.
+
+**Update:** `brew update && brew upgrade omasheet-app`
+
+**Uninstall:** `brew uninstall --cask omasheet-app`
+
+[More on Homebrew](docs/homebrew.md), including how to compile it on an older macOS.
+
+The `curl` and PowerShell installers below give you the original project's
+releases, without this fork's changes.
+
 **Omarchy and Arch Linux, with pacman** (the same `install.sh` line as for macOS):
 
 ```sh
@@ -110,7 +130,7 @@ curl -fsSL https://raw.githubusercontent.com/librasteve/omasheet/main/install.sh
 [OmaStore](https://github.com/KitsuneForgering/OmaStore), the community app
 store for Omarchy. Search for it there and click `install`.
 
-**macOS** (Apple silicon or Intel) open Terminal app and use the same `curl` line; installs `Omasheet.app` into `/Applications` and the `omasheet` command into `/usr/local/bin`.
+**macOS, without Homebrew** (Apple silicon or Intel) open Terminal app and use the same `curl` line; installs `Omasheet.app` into `/Applications` and the `omasheet` command into `/usr/local/bin`.
 
 **Windows** (64-bit), in PowerShell: installs to `%LOCALAPPDATA%\Programs\Omasheet`, with a Start menu entry, `.omx` files opening in it, and `omasheet` on your PATH. No administrator needed.
 
@@ -154,6 +174,7 @@ ln -sfn /usr/share/omasheet/agent-skill/omasheet ~/.claude/skills/omasheet
 - [OMX in brief](docs/omx.md) — the language's grammar on one page
 - [Expressions](docs/expressions.md)
 - [The app and the command line](docs/app.md)
+- [Installing with Homebrew](docs/homebrew.md)
 - [Signing the Mac app yourself](docs/signing.md)
 - [XLSX, CSV, JSON and Markdown](docs/interop.md)
 - [`examples/`](examples) — worked files, each with its expected output

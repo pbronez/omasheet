@@ -19,7 +19,9 @@ The command is `omasheet`. If it is not on the PATH:
 
 - in the omasheet repository, use `cargo run -q --` in its
   place (or `target/debug/omasheet` once built);
-- anywhere else, it is not installed. Tell the user, and offer the package on
+- anywhere else, it is not installed. Tell the user, and offer the app on a Mac
+  with Homebrew (`brew tap pbronez/omasheet https://github.com/pbronez/omasheet`, then
+  `brew install --cask pbronez/omasheet/omasheet-app`; Apple silicon only), the package on
   Arch and Omarchy (`curl -fsSL https://raw.githubusercontent.com/librasteve/omasheet/main/install.sh | bash`),
   or `cargo install --git https://github.com/librasteve/omasheet --locked omasheet-ui`
   elsewhere (it needs Qt 6 to build and to run).

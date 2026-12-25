@@ -1,17 +1,15 @@
-# Installing this fork with Homebrew
+# Installing with Homebrew
 
-This repository is its own Homebrew tap. The Homebrew copy is the one you use;
-a checkout is the one you work on. Nothing you do in the checkout reaches the
-installed app until it is on `main` and you upgrade.
-
-There are two ways to install it. Use one, not both:
+On a Mac, Homebrew can install this fork of Omasheet and keep it up to date.
+There are two ways. Use one, not both:
 
 | | `omasheet-app` (cask) | `omasheet` (formula) |
 | --- | --- | --- |
-| Upgrading | Downloads the finished app | Compiles it on your Mac |
+| Best for | Most people | A macOS too old for the app |
+| Installing and upgrading | Downloads the finished app | Compiles it on your Mac, in about 5 minutes on a fast one |
 | Signed and notarized | Yes | No |
 | Qt | Inside the app | Homebrew's |
-| Needs | Apple silicon, and the macOS of the Mac that built the release (15 on GitHub) | macOS |
+| Needs | Apple silicon and macOS 14.4 or later | Apple silicon. On Intel, Homebrew has to compile Qt too, which takes hours |
 
 ## Install the app
 
@@ -20,17 +18,46 @@ brew tap pbronez/omasheet https://github.com/pbronez/omasheet
 brew install --cask pbronez/omasheet/omasheet-app
 ```
 
-That puts Omasheet in Applications and the `omasheet` command on your PATH.
+That puts Omasheet in Applications and the `omasheet` command on your PATH. The
+first line needs the address because this repository is its own Homebrew tap.
 
-Homebrew loads a cask from someone's own tap only once you trust it. Installing
-it by its full name, as above, trusts this one cask, including later versions of
-it. If Homebrew still refuses to load it, run
+Homebrew loads a cask from someone's own tap only once you trust it, so the first
+time it asks **Do you want to proceed with the trust change?** Answer `y` to trust
+this one cask, including later versions of it. If Homebrew still refuses to load it, run
 `brew trust --cask pbronez/omasheet/omasheet-app` first.
 
 If you used `install.sh` before, remove what it installed first:
 `/Applications/Omasheet.app` and `/usr/local/bin/omasheet`.
 
-### Moving from the formula
+### Check it
+
+```sh
+omasheet eval '1/3 + 1/6'                       # 1/2
+spctl --assess --verbose /Applications/Omasheet.app
+```
+
+The second asks macOS whether it accepts the app, and should say
+`source=Notarized Developer ID`. Then open Omasheet from Applications, or give it
+a file: `omasheet budget.omx`.
+
+### Update
+
+```sh
+brew update && brew upgrade omasheet-app
+```
+
+Nothing changes on your Mac until you run that.
+
+### Uninstall
+
+```sh
+brew uninstall --cask omasheet-app
+brew untap pbronez/omasheet
+```
+
+Your files and settings stay.
+
+### Move from the formula
 
 Remove the formula and the link to it first, as both provide the `omasheet`
 command. Your files and settings stay.
@@ -44,8 +71,9 @@ brew untrust --formula pbronez/omasheet/omasheet
 ```
 
 The app has a different signature and bundle ID, so macOS may ask again for
-permissions you gave the old one. `brew autoremove` lists and removes what only
-the formula needed, such as Qt; `brew autoremove --dry-run` only lists it.
+permissions you gave the old one. Uninstalling the formula can also remove
+what only it needed, such as Qt. If you build Omasheet from a checkout too, run
+`brew install qt` to get that back.
 
 ## Build from source instead
 
@@ -57,8 +85,15 @@ ln -sfn "$(brew --prefix)/opt/omasheet/Omasheet.app" /Applications/Omasheet.app
 
 It builds the commit pinned in `Formula/omasheet.rb`, against Homebrew's Qt.
 Trust works the same way, with `brew trust --formula pbronez/omasheet/omasheet`.
+Update it with `brew update && brew upgrade omasheet`.
 
-## Develop
+## Working on the fork
+
+The rest is for whoever maintains the fork. The Homebrew copy is the one you use;
+a checkout is the one you work on. Nothing you do in the checkout reaches the
+installed app until it is on `main` and you upgrade.
+
+### Develop
 
 ```sh
 cargo run --package omasheet-ui -- examples/budget.omx
@@ -67,7 +102,7 @@ cargo run --package omasheet-ui -- examples/budget.omx
 That runs `target/debug/omasheet`. The `omasheet` on your PATH and the app in
 Applications stay the Homebrew ones.
 
-## Deploy
+### Deploy
 
 Work goes to the `integration` branch, by pull request. That runs the tests and
 nothing else. To put what has gathered there in people's hands, open a pull
