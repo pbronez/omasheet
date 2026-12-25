@@ -38,7 +38,7 @@ const units = {
   get all() { const all = askUnits("list").split("\n").map(unitFrom); Object.defineProperty(this, "all", { value: all }); return all; },
 };
 const converted = (n, from, to) => convert(n, from, to, units, (...a) => { const v = askUnits("convert", ...a); return v === null ? null : Number(v); });
-const ratesDate = () => { engine.shift_rates(0); return new Date(`${said()}T12:00`); };
+const ratesDate = () => { engine.shift_rates(0); return said(); };
 const isUnit = (u) => u === "%" || !!units.of(u);
 
 // ---------- a sheet's own table, as it is written ----------
@@ -260,18 +260,11 @@ const show = (el, r, brief) => {
   el.setText(p.text); if (p.full) { el.title = p.full; el.setAttribute("aria-label", p.full); } else el.removeAttribute("aria-label");
   if (r.dated) el.createSpan({ text: "*", cls: "omxp-dated", attr: { title: oldRates() } });
 };
-const oldRates = () => {
-  const from = ratesDate(), days = Math.round((Date.now() - from) / 864e5), age = days > 1 ? `, ${days} days old` : "";
-  return `Uses saved exchange rates from ${from.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}${age}, published by currency-api. They are not live.`;
-};
-// The same, with links to the rates of that day and to who publishes them.
+const oldRates = () => `Exchange rates as of ${ratesDate()}`;
+// The same, with a link to the rates of that day.
 function rateNote(el) {
-  const day = ratesDate(), iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
-  const to = { "exchange rates": `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${iso}/v1/currencies/usd.json`, "currency-api": "https://github.com/fawazahmed0/exchange-api" };
-  for (const t of oldRates().split(/(exchange rates|currency-api)/)) {
-    if (!to[t]) { el.appendText(t); continue; }
-    const a = el.createEl("a", { text: t, href: to[t], cls: "external-link", attr: { target: "_blank", rel: "noopener" } }); a.addEventListener("click", (e) => e.stopPropagation());
-  }
+  const day = ratesDate(), a = el.createEl("a", { text: "Exchange rates", href: `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${day}/v1/currencies/usd.json`, cls: "external-link", attr: { target: "_blank", rel: "noopener" } });
+  a.addEventListener("click", (e) => e.stopPropagation()); el.appendText(` as of ${day}`);
 }
 // Tells `on` what a tap on each drawn cell is about: a `formula` of its column, a value as it is `written`, or only its `row`.
 function cellTaps(el, item, on, field) {
@@ -323,8 +316,9 @@ function openField(host, f, o) {
     e.stopPropagation(); if (e.isComposing) return;
     if (e.key === "Enter") { e.preventDefault(); finish(o.cell ? 1 : 0, true); } else if (e.key === "Tab") { e.preventDefault(); finish(e.shiftKey ? -1 : 1); } else if (e.key === "Escape") { close(); o.look(null); o.left(); }
   });
+  input.addEventListener("blur", () => mine.blurred = Date.now());
   input.addEventListener("blur", () => setTimeout(() => { if (!held && document.activeElement !== input && (input.isConnected || !o.moves)) finish(0); }, 0));
-  typing = { box: host.closest(".omxp-box"), finish, live: () => !over && input.isConnected };
+  typing = { box: host.closest(".omxp-box"), finish, live: () => !over && input.isConnected, keys: () => !held && f.kind !== "date" && f.kind !== "yes", blurred: 0 }; const mine = typing;
   host.closest(".omxp-box").omxTyping = { key: o.key, input, drop: () => (over = true) };
   for (const k of ["click", "mousedown", "touchstart", "paste", "beforeinput"]) (row ?? box).addEventListener(k, (e) => e.stopPropagation());
   if (number && (unit || o.pick)) {
@@ -427,8 +421,7 @@ function draw(el, m, bi, go, edit) {
         const same = typing.box === el, root = el.closest(".cm-content, .markdown-preview-view"); if (typing.finish(0)) { if (!same) [...root.querySelectorAll(".omxp-box")].find((x) => x.dataset.omx === String(bi))?.omxTap(key); return; }
       }
       aim = null;
-      // A checkbox changes with a tap, as everywhere. The word in a cell asks first, as it is easily hit by accident.
-      if (f.kind === "yes" && stepped !== true && !cell) { edit.put(ch(write(f, !f.value))); return; }
+      // True and false ask first, as they are easily hit by accident.
       if (f.kind === "yes" && stepped !== true) {
         const menu = new Menu(), at = host.getBoundingClientRect(); host.addClass("omxp-open"); menu.onHide(() => host.removeClass("omxp-open"));
         for (const v of [true, false]) menu.addItem((i) => i.setTitle(String(v)).setChecked(v === f.value).onClick(() => { if (v !== f.value) edit.put(ch(write(f, v))); })); menu.showAtPosition({ x: at.left, y: at.bottom }); return;
@@ -444,8 +437,7 @@ function draw(el, m, bi, go, edit) {
       tr.createEl("td", { text: i.name, cls: "omxp-n" }); const td = tr.createEl("td", { cls: "omxp-c" }), v = td.createSpan(); show(v, r, brief); if (r.fix && edit0) fixes(td, r.fix, use);
       const c = CONST.exec(i.lines[0].text), a = c[1].length + c[3].length, can = r.state === "ok" && m.input(i) && field(td, `${at(i)}:0`, at(i), a, a + c[4].length, c[4], i.name);
       if (!can) { if (r.state === "ok") calculated(td, i.name, c[4], at(i), a + c[4].length); else mistaken(td, r); }
-      if (can && /^(true|false)$/.test(c[4])) { v.empty(); const x = v.createEl("input", { type: "checkbox", attr: { "aria-label": i.name } }); x.checked = c[4] === "true"; x.tabIndex = -1; x.style.pointerEvents = "none"; }
-      values.push([n, (r) => { if (!td.querySelector("input")) show(v, r, brief); }]); return;
+      values.push([n, (r) => { if (!td.querySelector("input, select")) show(v, r, brief); }]); return;
     }
     if (i.kind === "sheet") {
       t = null; const d = el.createDiv({ cls: "omxp-part" }); d.createDiv({ text: i.name + (r.dated ? " *" : ""), cls: "omxp-n" });
@@ -521,6 +513,7 @@ export default class extends Plugin {
       if (!cm || !cm.state.field(editorLivePreviewField, false)) return;
       const h = cm.state.selection.main.head, bi = scan(cm.state.doc.toString()).blocks.findIndex((b) => h >= b.inner && h <= b.end); if (bi >= 0) this.done(cm, bi);
     }, true);
+    if (Platform.isMobile) this.keyboardAway();
     if (Platform.isMobile) this.registerDomEvent(document, "focusout", (e) => {
       const cm = e.target.matches?.(".cm-content") && EditorView.findFromDOM(e.target); if (!cm) return;
       setTimeout(() => { const a = document.activeElement; if (document.visibilityState === "visible" && (!a || a === document.body) && cm.dom.isConnected && cm.state.field(editorLivePreviewField, false)) this.leave(cm); }, 150);
@@ -603,6 +596,19 @@ export default class extends Plugin {
     const v = /^(\s*const\s+\S+\s*=\s*-?\d[\d_.]*)[\p{L}°%]\S*\s*$/u.exec(l.text); // the number is what is usually changed, so stop before its unit
     const anchor = ch !== undefined ? l.from + ch : v ? l.from + v[1].length : l.to;
     cm.focus(); cm.dispatch({ selection: { anchor }, effects: reveal(anchor) }); cm.focus();
+  }
+  // Putting the keyboard away finishes a field as Done does. A phone may leave the field focused then, and Obsidian's X,
+  // which only knows the editor, would go to the editor and bring the keyboard back.
+  keyboardAway() {
+    const drop = () => { if (typing?.live()) typing.finish(0); document.activeElement?.blur(); };
+    let timer = 0; this.registerDomEvent(window, "keyboardWillShow", () => clearTimeout(timer));
+    this.registerDomEvent(window, "keyboardWillHide", (e) => {
+      const t = typing; note("keyboard put away"); if (e.hasPhysicalKeyboard || !t?.live() || !t.keys()) return;
+      clearTimeout(timer); timer = setTimeout(() => { if (typing === t && t.live() && t.keys()) drop(); }, 100); // going to another field can hide it for a moment
+    });
+    const x = this.app.commands.commands["editor:toggle-keyboard"], was = x?.editorCallback; if (!was) return;
+    const mine = (...a) => { if (typing && (typing.live() || Date.now() - typing.blurred < 500)) { note("X while in a field"); drop(); } else was(...a); };
+    x.editorCallback = mine; this.register(() => { if (x.editorCallback === mine) x.editorCallback = was; });
   }
   // Fields in a block drawn by the editor. After Enter or Tab the next field opens, by the same steps as in the source.
   editIn(cm, bi) {
