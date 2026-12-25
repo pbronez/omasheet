@@ -51,14 +51,6 @@ const moneyIn = (unit, units) => unit.split(".").filter((p) => units.of(p.split(
 /** Whether a text names two currencies or more, by sign or by code. */
 export const mixesMoney = (text, isCurrency) => new Set([...text.matchAll(/[$€£¥₹]|(?<![A-Za-z_])[A-Z]{3}(?![A-Za-z_])/g)].map((m) => SIGN[m[0]] ?? m[0]).filter(isCurrency)).size > 1;
 
-/** The currencies a formula adds up without saying which one it wants, such as USD and EUR. `of(name)` is what a name in it is worth, as text. */
-export function mixIn(formula, of, isCurrency) {
-  if (/\.to\('[^']*'\)\s*$/.test(formula)) return [];
-  const named = formula.replace(/(?:[\p{L}_][\p{L}\p{N}_]*|\([^()]*\)|[$€£¥₹]?[\d_.]+[$€£¥₹\p{L}]*)\.to\('([^']*)'\)/gu, " 0$1 ").replace(/'[^']*'/g, "");
-  const said = named.replace(/(?<![\p{L}\p{N}_.])[\p{L}_][\p{L}\p{N}_]*/gu, (n) => of(n) ?? "");
-  return [...new Set([...said.matchAll(/[$€£¥₹]|(?<![A-Za-z_])[A-Z]{3}(?![A-Za-z_])/g)].map((m) => SIGN[m[0]] ?? m[0]).filter(isCurrency))].sort();
-}
-
 /** The same amount in another unit. `ask(n, from, to)` converts what measures the same thing. One currency is never converted to another here: `.to('USD')` in a formula does that. */
 export function convert(n, from, to, units, ask) {
   if (from === to) return null;

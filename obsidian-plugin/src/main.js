@@ -8,7 +8,7 @@ import * as glue from "../build/omasheet_obsidian_engine.js";
 import packed from "../build/engine.b64";
 import rates from "../build/rates.json";
 import { money as moneyText, isBrief, isCurrency, isOmx, separators } from "./money.js";
-import { convert, emptyLike, mixesMoney, mixIn, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
+import { convert, emptyLike, mixesMoney, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
 
 let engine, compiled;
 async function start() {
@@ -181,7 +181,6 @@ function compute(text) {
       // What comes out differently at other exchange rates depends on the built-in ones, which are old.
       if (mixesMoney(doc.join("\n"), isCurrency)) { engine.shift_rates(1); try { const o = calc(doc.join("\n")); other = o.ok ? read(o.out) : now.map(() => ({})); } finally { engine.shift_rates(0); } }
       good.forEach((i, k) => vals.set(i, { ...now[k], dated: !!other && other[k].text !== now[k].text }));
-      for (const i of good) if (i.kind === "const" && vals.get(i).dated) { const mix = mixIn(i.expr, (n) => vals.get(names.get(n)?.[0])?.text, isCurrency), into = /[A-Z]{3}$/.exec(vals.get(i).text)?.[0]; if (mix.length > 1 && mix.includes(into)) vals.get(i).mix = { of: mix, into }; }
       break;
     }
     let any = false;
@@ -378,9 +377,9 @@ function unworked(host, item, r) {
   }
 }
 // A note beside a value, with a button that leads somewhere.
-function pop(anchor, head, text, label, run, code, more) {
+function pop(anchor, head, text, label, run, code) {
   document.querySelectorAll(".omxp-pop").forEach((x) => x.remove());
-  const el = document.body.createDiv({ cls: "omxp-pop" }); el.createDiv({ text: head, cls: "omxp-pop-head" }); if (typeof text === "function") text(el.createDiv()); else el.createEl(code ? "code" : "div", { text }); more?.(el, () => shut());
+  const el = document.body.createDiv({ cls: "omxp-pop" }); el.createDiv({ text: head, cls: "omxp-pop-head" }); if (typeof text === "function") text(el.createDiv()); else el.createEl(code ? "code" : "div", { text });
   const shut = (e) => { if (e && el.contains(e.target)) return; el.remove(); document.removeEventListener("pointerdown", shut, true); };
   if (label) { const b = el.createDiv().createEl("button", { text: label, cls: "mod-cta" }); b.addEventListener("click", () => { shut(); run(); }); }
   const a = anchor.getBoundingClientRect(), w = el.getBoundingClientRect(); el.style.left = `${Math.max(8, Math.min(a.left, innerWidth - w.width - 8))}px`; el.style.top = `${a.bottom + w.height + 12 > innerHeight ? Math.max(8, a.top - w.height - 6) : a.bottom + 6}px`;
@@ -410,7 +409,7 @@ function draw(el, m, bi, go, edit) {
   const source = (e, n, ch) => go && tap(e, () => { watch(`block tapped, line ${n}`); go(n, ch); });
   // With fields on, a tap never opens the source by itself. On what can't be typed over, it says what is there and offers to.
   const on = (e, n, ch) => { if (!edit) source(e, n, ch); };
-  const calculated = (e, name, formula, n, ch, more) => { if (edit) { e.addClass("omxp-calc"); tap(e, () => pop(e, `${name} is calculated`, formula, "Edit the formula", () => go(n, ch), true, more)); } };
+  const calculated = (e, name, formula, n, ch) => { if (edit) { e.addClass("omxp-calc"); tap(e, () => pop(e, `${name} is calculated`, formula, "Edit the formula", () => go(n, ch), true)); } };
   const mistaken = (e, r) => { if (edit) tap(e, () => explain(e, r, r.why.name, edit.lead)); };
   // While a field is typed in, everything else in the block shows what it would come to.
   const look = (chs) => { const now = chs ? edit.seen(chs) : m; if (now.blocks[bi]?.items.length !== b.items.length) return; values.forEach(([k, up]) => up(now.res(now.blocks[bi].items[k]))); };
@@ -444,10 +443,7 @@ function draw(el, m, bi, go, edit) {
       t ||= el.createEl("table", { cls: "omxp" }); const tr = t.createEl("tr"); on(tr, at(i));
       tr.createEl("td", { text: i.name, cls: "omxp-n" }); const td = tr.createEl("td", { cls: "omxp-c" }), v = td.createSpan(); show(v, r, brief); if (r.fix && edit0) fixes(td, r.fix, use);
       const c = CONST.exec(i.lines[0].text), a = c[1].length + c[3].length, can = r.state === "ok" && m.input(i) && field(td, `${at(i)}:0`, at(i), a, a + c[4].length, c[4], i.name);
-      if (!can) { if (r.state === "ok") calculated(td, i.name, c[4], at(i), a + c[4].length, r.mix && ((p, shut) => {
-        p.createDiv({ text: `This mixes ${r.mix.of.join(" and ")}, and the result is in ${r.mix.into}.`, cls: "omxp-mix" });
-        const said = `(${c[4].trim()}).to('${r.mix.into}')`; p.createDiv().createEl("button", { text: `Write .to('${r.mix.into}')` }).addEventListener("click", () => { shut(); edit.put([{ line: at(i), a, z: a + c[4].length, text: said }]); });
-      })); else mistaken(td, r); }
+      if (!can) { if (r.state === "ok") calculated(td, i.name, c[4], at(i), a + c[4].length); else mistaken(td, r); }
       if (can && /^(true|false)$/.test(c[4])) { v.empty(); const x = v.createEl("input", { type: "checkbox", attr: { "aria-label": i.name } }); x.checked = c[4] === "true"; x.tabIndex = -1; x.style.pointerEvents = "none"; }
       values.push([n, (r) => { if (!td.querySelector("input")) show(v, r, brief); }]); return;
     }

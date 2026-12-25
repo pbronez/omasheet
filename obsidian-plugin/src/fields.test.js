@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { convert, emptyLike, mixesMoney, mixIn, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
+import { convert, emptyLike, mixesMoney, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
 
 const en = { group: ",", dot: "." }, de = { group: ".", dot: "," };
 const change = (text, value, unit) => { const f = parse(text, { cell: true }); return write(f, value, unit ?? f.unit); };
@@ -94,13 +94,4 @@ test("a mix of currencies is noticed", () => {
   assert.ok(mixesMoney("$5 + 5EUR", is));
   assert.ok(mixesMoney("5USD + 5€", is));
   assert.ok(!mixesMoney("$5 + 5USD + ABC", is));
-});
-
-test("a formula that adds up two currencies without naming one is noticed", () => {
-  const is = (u) => ["USD", "EUR"].includes(u), of = (n) => ({ hotel: "420.00 EUR", flight: "380.00 USD", rate: "2" })[n];
-  assert.deepEqual(mixIn("flight + hotel", of, is), ["EUR", "USD"]);
-  assert.deepEqual(mixIn("$5 + hotel * rate", of, is), ["EUR", "USD"]);
-  assert.deepEqual(mixIn("(flight + hotel).to('USD')", of, is), []);
-  assert.deepEqual(mixIn("flight.to('EUR') + hotel", of, is), ["EUR"]);
-  assert.deepEqual(mixIn("flight * rate", of, is), ["USD"]);
 });
