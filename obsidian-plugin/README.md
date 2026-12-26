@@ -60,7 +60,8 @@ Copy `dist/` into a vault you can afford to lose, as `.obsidian/plugins/omasheet
 - `src/main.js`: finds the blocks and values of a note, has the engine calculate them, and draws them in both views.
 - `src/money.js`: how an amount of money is shown, with its tests beside it. `src/currencies.js` lists the currencies Omasheet knows.
 - `src/fields.js`: takes a written value apart for editing and writes it back the same way, with its tests beside it.
-- `omasheet-engine` and `omasheet-md` have a `columnar` feature, on by default, that holds everything needing Polars. The plugin turns it off.
+- `omasheet-engine` and `omasheet-md` have two features, both on by default: `columnar` calculates with Polars, and `files` reads other files. The plugin turns both off.
+- `engine/polars/`: the same engine with Polars, built with `npm run engine:polars`. It is a start for a later, fuller plugin, and this one can't load it. See [what it found](../docs/research/polars-in-obsidian.md).
 
 ## The engine
 
