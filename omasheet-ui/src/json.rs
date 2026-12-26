@@ -180,10 +180,10 @@ fn cell_rows(out: &mut String, rows: &[Vec<CellSnap>]) {
 /// More rows than this and the window asks for a sheet's rows a page at a time.
 /// In a browser its code runs many times slower than on a desktop, where the
 /// rows of every sheet the file's text holds are handed over whole.
-const HANDED_ROWS: usize = if cfg!(target_family = "wasm") {
-    1000
+const HANDED_ROWS: Option<usize> = if cfg!(target_family = "wasm") {
+    Some(1000)
 } else {
-    usize::MAX
+    None
 };
 
 /// Cells are `{d: display, s: source, t: the type of a number, n: numeric, f: formula, e: error,
@@ -229,7 +229,7 @@ pub fn snapshot(snap: &Snapshot) -> String {
                 c.declared
             ));
         });
-        let paged = t.paged || t.rows.len() > HANDED_ROWS;
+        let paged = t.paged || HANDED_ROWS.is_some_and(|most| t.rows.len() > most);
         out.push_str(&format!(
             ",\"nrows\":{},\"paged\":{paged},\"sampled\":{},\"tree\":{}",
             t.nrows, t.sampled, t.tree
