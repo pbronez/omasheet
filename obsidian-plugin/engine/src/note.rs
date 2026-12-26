@@ -79,6 +79,8 @@ pub struct Note {
     pub blocks: Vec<BlockPlace>,
     /// Everything the note defines or quotes, in the order written.
     pub items: Vec<Item>,
+    /// Each `{{ }}` written with a backslash before it, to stay as it is.
+    pub escaped: Vec<Place>,
     /// The date of the exchange rates, where a result depends on them.
     pub rates: Option<String>,
 }
@@ -256,6 +258,14 @@ fn look(style: Style) -> Option<Look> {
     (look.bold || look.italic || look.level > 0 || look.summary).then_some(look)
 }
 
+/// The `{{ }}` of `text`, outside `skip`, that a backslash keeps as they are.
+fn escaped<'a>(text: &'a str, skip: &'a [Range<usize>]) -> impl Iterator<Item = Range<usize>> + 'a {
+    text.match_indices("\\{{")
+        .map(|(at, _)| at + 1)
+        .filter(|at| !skip.iter().any(|r| r.contains(at)))
+        .filter_map(|at| Some(at..at + text[at..].find("}}")? + 2))
+}
+
 /// Calculate the note of `request`.
 pub fn read(request: &Request) -> Note {
     let text = request.text.as_str();
@@ -273,6 +283,10 @@ pub fn read(request: &Request) -> Note {
     note.blocks = blocks
         .iter()
         .map(|b| block_place(text, b, &places))
+        .collect();
+
+    note.escaped = escaped(text, &skip)
+        .map(|range| places.place(&range))
         .collect();
 
     let mut reader = Reader {

@@ -34,5 +34,8 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo check --target wasm32-unknown-unknown
-      - run: node --test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && npm run check && npm test
         working-directory: obsidian-plugin
