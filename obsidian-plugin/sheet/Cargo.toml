@@ -1,0 +1,54 @@
+# The app's own window, for a tab in Obsidian: the crate of omasheet-ui (`src`
+# and `qml` are links to it) as a library for a browser engine, with the few
+# things a tab needs in place of a desktop. See README.md.
+[package]
+name = "omasheet-sheet"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+autobins = false
+
+[lib]
+name = "omasheet_sheet"
+path = "lib.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+siquant = { path = "../../vendor/siquant" }
+omasheet-engine = { path = "../../omasheet-engine", default-features = false, features = ["files"] }
+omasheet-interop = { path = "../../omasheet-interop", default-features = false }
+omasheet-md = { path = "../../omasheet-md" }
+# The time zones, which a browser has no files for.
+jiff = { version = "1", features = ["tzdb-bundle-always"] }
+cxx = "1"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
+
+[build-dependencies]
+cxx-qt-build = { version = "0.10", features = ["link_qt_object_files"] }
+
+[workspace]
+
+[profile.release]
+strip = true
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+panic = "abort"
+
+# Small, but for what calculates.
+[profile.release.package."*"]
+opt-level = "s"
+[profile.release.package.omasheet-engine]
+opt-level = 3
+[profile.release.package.omasheet-omx]
+opt-level = 3
+[profile.release.package.siquant]
+opt-level = 3
+
+[patch.crates-io]
+polars-async = { path = "patched/polars-async-0.55.2" }
+polars-core = { path = "patched/polars-core-0.55.2" }
+polars-io = { path = "patched/polars-io-0.55.2" }
+plotters = { path = "patched/plotters-0.3.7" }

@@ -723,6 +723,15 @@ pub mod qobject {
     impl cxx_qt::Threading for File {}
 }
 
+/// Run `job` on a thread of its own; in a browser, which gives the app only
+/// the one it has, now.
+fn in_background(job: impl FnOnce() + Send + 'static) {
+    #[cfg(target_family = "wasm")]
+    job();
+    #[cfg(not(target_family = "wasm"))]
+    std::thread::spawn(job);
+}
+
 /// The rows a filter shows, by number, and the place each row has among
 /// them, -1 for one it hides.
 struct Shown {
@@ -898,6 +907,14 @@ const WIDE_WARNING: &str = "values too large/small for Polars Decimal128, click 
 impl qobject::File {
     /// Publish the document's state after it changed.
     fn refresh(mut self: Pin<&mut Self>, status: &str) {
+        self.as_mut().tell(status);
+        let next = self.rust().revision.wrapping_add(1);
+        self.as_mut().set_revision(next);
+    }
+
+    /// What is around the sheets: whether there is something to save, to undo
+    /// and to say.
+    fn tell(mut self: Pin<&mut Self>, status: &str) {
         let (modified, can_undo, can_redo) = {
             let rust = self.rust();
             (
@@ -918,9 +935,7 @@ impl qobject::File {
             status
         };
         self.as_mut().set_status(QString::from(status));
-        self.as_mut().show_rates();
-        let next = self.rust().revision.wrapping_add(1);
-        self.as_mut().set_revision(next);
+        self.show_rates();
     }
 
     fn set_path(mut self: Pin<&mut Self>, path: Option<PathBuf>) {
@@ -1241,8 +1256,14 @@ impl qobject::File {
             Ok(()) => {
                 self.as_mut().rust_mut().saved = text;
                 let message = format!("Saved {}", path.display());
+                let moved = self.rust().path.as_ref() != Some(&path);
                 self.as_mut().set_path(Some(path));
-                self.refresh(&message);
+                // Saved where it was, it looks as it did.
+                if moved {
+                    self.refresh(&message);
+                } else {
+                    self.tell(&message);
+                }
                 true
             }
             Err(e) => {
@@ -1832,7 +1853,7 @@ impl qobject::File {
         if job.rows() > WORKER_ROWS {
             rust.busy_jobs.set(rust.busy_jobs.get() + 1);
             let thread = self.qt_thread();
-            std::thread::spawn(move || {
+            in_background(move || {
                 let rows = job.run();
                 let _ = thread.queue(move |file| file.filter_ran(asked, sheet, filters, rows));
             });
@@ -1977,7 +1998,7 @@ impl qobject::File {
             self.rust().busy_jobs.set(self.rust().busy_jobs.get() + 1);
             self.as_mut().set_working(true);
             let thread = self.qt_thread();
-            std::thread::spawn(move || {
+            in_background(move || {
                 let shown = job.run();
                 let _ = thread.queue(move |file| file.sort_ran(job, shown, col, descending));
             });
@@ -2100,7 +2121,7 @@ impl qobject::File {
 
     fn pick_color(self: Pin<&mut Self>) {
         let thread = self.qt_thread();
-        std::thread::spawn(move || {
+        in_background(move || {
             let picked = omasheet_interop::omarchy::pick();
             let _ = thread.queue(move |file| {
                 let (hex, problem) = match picked {
@@ -2132,7 +2153,7 @@ impl qobject::File {
         self.rust().busy_jobs.set(self.rust().busy_jobs.get() + 1);
         self.as_mut().update_working();
         let thread = self.qt_thread();
-        std::thread::spawn(move || {
+        in_background(move || {
             let done = omasheet_interop::omarchy::apply(&shown, &text, &sheet_name, &name);
             let named = omasheet_interop::omarchy::valid_name(&name).unwrap_or(name);
             let _ = thread.queue(move |mut file| {
@@ -2586,7 +2607,7 @@ impl qobject::File {
         self.rust().busy_jobs.set(self.rust().busy_jobs.get() + 1);
         self.as_mut().update_working();
         let thread = self.qt_thread();
-        std::thread::spawn(move || {
+        in_background(move || {
             let added = job.run();
             let _ = thread.queue(move |mut file| {
                 file.rust()
@@ -2641,7 +2662,7 @@ impl qobject::File {
                 bytes_text(want.bytes)
             );
             let thread = self.qt_thread();
-            std::thread::spawn(move || {
+            in_background(move || {
                 let got = omasheet_engine::table::read_whole(&want.path, &want.columns);
                 let _ = thread.queue(move |file| file.whole_read(want.path, want.bytes, got));
             });
@@ -2665,7 +2686,7 @@ impl qobject::File {
                 file_name(&csv)
             );
             let thread = self.qt_thread();
-            std::thread::spawn(move || {
+            in_background(move || {
                 let got = omasheet_engine::table::convert(&csv).map(|_| ());
                 let _ = thread.queue(move |file| file.csv_converted(csv, got));
             });
@@ -2754,7 +2775,7 @@ impl qobject::File {
             return;
         }
         let thread = self.qt_thread();
-        std::thread::spawn(move || {
+        in_background(move || {
             let fetched = omasheet_engine::rates::update();
             let _ = thread.queue(move |mut file| {
                 file.rust().rates_updating.set(false);

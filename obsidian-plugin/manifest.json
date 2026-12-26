@@ -1,9 +1,6 @@
 {
-  "id": "omasheet-prototype",
-  "name": "Omasheet prototype",
-  "version": "0.0.13",
-  "minAppVersion": "1.5.7",
-  "description": "Calculates omx blocks and {{ }} values in your notes. A prototype.",
+  "version": "0.1.0",
+  "minAppVersion": "1.15.0",
   "author": "Omasheet",
   "isDesktopOnly": false
 }

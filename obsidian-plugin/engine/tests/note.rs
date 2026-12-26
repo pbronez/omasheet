@@ -357,6 +357,8 @@ fn case_18_values_with_markdown_around_them() {
     assert_eq!(sentence(&got), ["6", "12", "2", "3", "2", "3"]);
     assert_eq!(at(&text, quoted(&got)[0].place), "{{ a * b }}");
     assert_eq!(at(&text, quoted(&got)[0].at), "a * b");
+    let escaped: Vec<_> = got.escaped.iter().map(|p| at(&text, *p)).collect();
+    assert_eq!(escaped, ["{{ a }}"]);
 }
 
 #[test]

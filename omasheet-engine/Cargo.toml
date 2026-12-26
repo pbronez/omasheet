@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["files"]
+default = ["files", "streaming"]
 # Polars, for the lowering of whole columns. Without it every sheet is
 # calculated row by row, with the same results. For wasm32-unknown-unknown
 # Polars has to be patched: see `docs/research/polars-in-obsidian.md`.
@@ -16,14 +16,15 @@ columnar = ["dep:polars"]
 # `Document`. Without it a sheet over a file is refused with a diagnostic.
 files = [
     "columnar",
-    # A big CSV is read through a Parquet copy (open-a-big-csv D153).
-    "polars/parquet",
-    "polars/csv",
+    "dep:polars-io",
     "dep:calamine",
     "dep:serde",
     "dep:wkb",
     "dep:geo-traits",
 ]
+# Files read and written a piece at a time by Polars' streaming engine, which
+# needs threads and brings in a network client. Without it a file is read whole.
+streaming = ["files", "polars/parquet", "polars/csv"]
 
 [dependencies]
 omasheet-omx.workspace = true
@@ -31,6 +32,8 @@ omasheet-plot.workspace = true
 jiff.workspace = true
 calamine = { workspace = true, optional = true }
 polars = { workspace = true, optional = true }
+# A big CSV is read through a Parquet copy (open-a-big-csv D153).
+polars-io = { version = "0.55", default-features = false, features = ["parquet", "csv", "decompress"], optional = true }
 regex.workspace = true
 siquant.workspace = true
 serde = { workspace = true, optional = true }

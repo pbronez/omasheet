@@ -6,14 +6,19 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["streaming"]
+streaming = ["omasheet-engine/streaming"]
+
 [dependencies]
-omasheet-engine.workspace = true
+omasheet-engine = { path = "../omasheet-engine", default-features = false, features = ["files"] }
 omasheet-md.workspace = true
 siquant.workspace = true
 calamine.workspace = true
 rust_xlsxwriter.workspace = true
 csv.workspace = true
-polars = { workspace = true, features = ["parquet", "csv"] }
+polars.workspace = true
+polars-io = { version = "0.55", default-features = false, features = ["parquet", "csv", "decompress"] }
 serde_json.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]

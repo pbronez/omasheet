@@ -2,7 +2,24 @@
 
 *Agreed December 25, 2026. The map of the decisions behind it is [issue 6](https://github.com/pbronez/omasheet/issues/6).*
 
-**The first version calculates `omx` blocks and `{{ }}` values inside a note, and lets a reader change them where they stand, on a Mac and an iPhone.** It is a rewrite of the prototype on the [`obsidian-plugin`](https://github.com/pbronez/omasheet/tree/obsidian-plugin/obsidian-plugin) branch, which settled how it should look and feel. The [situation document](research/obsidian-situation.md) has the reasons behind it.
+**The first version, `omasheet-obsidian-lite`, calculates `omx` blocks and `{{ }}` values inside a note, and lets a reader change them where they stand, on a Mac and an iPhone. It also opens single `.omx` files.** It is a rewrite of the prototype on the [`obsidian-plugin`](https://github.com/pbronez/omasheet/tree/obsidian-plugin/obsidian-plugin) branch, which settled how it should look and feel. The [situation document](research/obsidian-situation.md) has the reasons behind it.
+
+## Two plugins
+
+There will be two plugins, built from one codebase. This spec is for the lite one.
+
+| | `omasheet-obsidian-lite` | `omasheet-obsidian` |
+| --- | --- | --- |
+| For | Calculating inside a note, as Numerals does | All of Omasheet inside Obsidian |
+| Notes | Calculates and edits blocks and values | The same |
+| Single `.omx` files | Opens and edits them the way it does a block | Opens them in a full sheet interface, like the Omasheet app's |
+| Import and export | None | Parquet, CSV, Excel and JSON |
+| Engine | Without Polars, so slower on big sheets | With Polars |
+| State | This spec | To be prototyped first |
+
+- **One codebase:** `npm run build` makes the full plugin and `npm run build -- --lite` the lite one. What only the full one does is left out of the lite one when it is built.
+- **Names in Obsidian:** Omasheet Lite with the id `omasheet-lite`, and Omasheet with the id `omasheet`. Obsidian [allows neither an id nor a name with "obsidian" in it](https://docs.obsidian.md/Reference/Manifest).
+- **One at a time:** only one of them should be on in a vault. The full one does everything the lite one does.
 
 ## Points settled in review
 
@@ -27,19 +44,25 @@ What the note looks like and how editing feels was decided in the test rounds. T
 - Named values, formulas, functions, sheets and plots in `omx` blocks
 - `{{ }}` values in sentences, lists, headings, callouts and tables
 - Changing a value in the table, and editing the source in place
+- Single `.omx` files, opened in an Obsidian tab or embedded in a note
 - Units, percentages, dates and money, with the exchange rates of the day the plugin was built
 - Mac and iPhone, online or offline
 
 **Left for later**
 
-- [Values from linked `.omx` files](https://github.com/pbronez/omasheet/issues/47)
+- [Values from a linked `.omx` file inside a note](https://github.com/pbronez/omasheet/issues/47), as in `rates.day_rate`
 - [The note's own properties, as `obsidian.day_rate`](https://github.com/pbronez/omasheet/issues/53)
 - [Current exchange rates](https://github.com/pbronez/omasheet/issues/50)
 - [Adding and deleting whole rows and columns in the table](https://github.com/pbronez/omasheet/issues/51)
 - [Naming a value inside a sentence](https://github.com/pbronez/omasheet/issues/26)
 - [Opening these notes in the Omasheet app](https://github.com/pbronez/omasheet/issues/23)
-- A spreadsheet grid, Parquet, CSV, Excel and JSON files, and the community plugin directory
-- [The full engine, with Polars](https://github.com/pbronez/omasheet/issues/52)
+- The community plugin directory
+
+**Only in `omasheet-obsidian`**
+
+- A full sheet interface
+- Parquet, CSV, Excel and JSON files
+- [The engine with Polars](https://github.com/pbronez/omasheet/issues/52)
 
 ## In the note
 
@@ -51,6 +74,16 @@ What the note looks like and how editing feels was decided in the test rounds. T
 - **Brief money:** the property `omx-money: full` or `omx-money: brief`, or the words `omx money-full` or `omx money-brief` after a fence, override the setting. Omasheet itself reads such a block like any other.
 - **When it calculates:** on opening the note and at each pause in typing. There is no recalculate button. `now()`, `today()` and random functions change only at those moments.
 - **Escapes:** `\{{` and inline code are left alone.
+
+## `.omx` files
+
+- **In the file list:** `.omx` files show there like notes do. Obsidian hides files it doesn't know, so the plugin tells it about them.
+- **Opened:** a click opens the file in an Obsidian tab, on an iPhone too. The tab shows the file the way a block shows its source: values, sheets and plots, changed in the table or in the source. Obsidian's own menu still opens it in the Omasheet app.
+- **Embedded:** `![[budget.omx]]` shows the file's results in a note. They are for reading there, and a tap leads to the file. The note's own values don't mix with the file's.
+- **Saving:** an edit changes only the characters of that value. If the file changes on disk, by sync or in the Omasheet app, the tab shows the new contents.
+- **Data files:** a sheet that reads its rows from another file is a mistake that says it needs the Omasheet app. The rest of the file still shows.
+- **Big sheets:** they work, only slower than in the app. The limits are those of a block: 50 rows at first, and the line about long sheets above 1,000.
+- **Sync:** Obsidian Sync skips `.omx` files until **Sync all other types** is on, on each device. The settings page says so.
 
 ## Showing and editing
 
@@ -90,7 +123,7 @@ A tap never opens the source by itself, unless the **Edit values in the table** 
 
 ### Settings
 
-They are in Obsidian's own settings window, on the **Omasheet** page under **Community plugins**.
+They are in Obsidian's own settings window, on the **Omasheet Lite** page under **Community plugins**.
 
 | Setting | To start with | What it does |
 | --- | --- | --- |
@@ -128,7 +161,7 @@ They are in Obsidian's own settings window, on the **Omasheet** page under **Com
 ## Limits
 
 - **Speed:** a note with 20 values and three small sheets updates within 50 ms of a keystroke on an iPhone. The plugin adds at most 300 ms to starting Obsidian there.
-- **Long sheets:** 50 rows are drawn at first. Drawing time must grow evenly with the rows. In the prototype it grows with their square. The engine itself needs about 40 ms for 5,000 rows on a computer. Above 1,000 rows, a line under the sheet says that the Omasheet app suits it better. Once linked files work, such a sheet can live in its own file and be quoted from the note.
+- **Long sheets:** 50 rows are drawn at first. Drawing time must grow evenly with the rows. In the prototype it grows with their square. The engine itself needs about 40 ms for 5,000 rows on a computer. Above 1,000 rows, a line under the sheet says that the Omasheet app suits it better. Such a sheet can also live in its own `.omx` file, embedded in the note.
 - **Runaway formulas:** a calculation stops after 2 seconds. If the engine runs out of memory, the plugin starts a fresh one, finds the formula and marks only that one.
 - **Privacy:** no network, no usage data, and nothing stored but the settings. Obsidian keeps those, and a note's own choices are in its properties.
 
@@ -151,7 +184,8 @@ The prototype renders a note to HTML and reads the results back out of it. It al
 | Note model | TypeScript | Holds the latest results of each open note and tells the views what changed |
 | Editing view | TypeScript | Draws blocks and values, protects the fences, and handles the source |
 | Reading view | TypeScript | Draws the same in Reading view, embedded notes, hover previews and exports |
-| Fields | TypeScript | The fields, the unit menu and the unit search, shared by both views |
+| Fields | TypeScript | The fields, the unit menu and the unit search, shared by all views |
+| File view | TypeScript | Shows an `.omx` file in a tab, as one block without fences |
 
 ### What the engine returns
 
@@ -176,7 +210,7 @@ The engine also makes the edit: given a place and a new value, it returns the ex
 | Keep calculating past a mistake | To build, first in the engine module | Later, inside Omasheet |
 | Stop a calculation after a set time | To build | Yes |
 
-The code stays in the fork under `obsidian-plugin/`. The plugin's id is `omasheet`, so it can sit beside the test plugins. The prototype's shapes for fields, units and money, with their tests, are the starting point. Its `main.js` is rewritten.
+The code of both plugins stays in the fork under `obsidian-plugin/`. The prototype's shapes for fields, units and money, with their tests, are the starting point. Its `main.js` is rewritten.
 
 ## Acceptance tests
 
@@ -198,8 +232,12 @@ The [19 test cases of the situation document](research/obsidian-situation.md#tes
 | 31 | Export a note with Obsidian's own PDF command | The same results as Reading view |
 | 32 | Press Delete block, then undo | The block goes with its fences, then comes back whole |
 | 33 | Give a note a property and a value with the same name | The value is used, and the property doesn't change |
+| 34 | Open each example `.omx` file of the repository in a tab | The results of the Omasheet app, except for the sheets that read data files |
+| 35 | Change a value of an open `.omx` file, then undo | Only those characters change, and one undo brings them back |
+| 36 | Change an `.omx` file in the Omasheet app while a tab and a note show it | Both show the new results |
+| 37 | Open an `.omx` file on an iPhone | The same results as on the Mac |
 
-Cases about calculation run as Rust tests, without Obsidian. Cases about editing run in desktop Obsidian and in its phone simulation. Cases 15, 25 and 28 are checked by hand on an iPhone before each release.
+Cases about calculation run as Rust tests, without Obsidian. Cases about editing run in desktop Obsidian and in its phone simulation. Cases 15, 25, 28 and 37 are checked by hand on an iPhone before each release.
 
 ## Order of the build
 
@@ -208,6 +246,7 @@ Cases about calculation run as Rust tests, without Obsidian. Cases about editing
 3. **Editing the source.** Protected fences, results beside the lines, and suggestions after `{{`.
 4. **Editing in the table.** Fields, the unit menu, and moving from cell to cell.
 5. **Money and exchange rates.** Brief money, the star and the date.
-6. **Finish.** The hand checks on an iPhone, PDF export, a user guide, and the switch from the prototype.
+6. **`.omx` files.** The file list, the tab and the embed. Done when cases 34 to 37 pass.
+7. **Finish.** The hand checks on an iPhone, PDF export, a user guide, and the switch from the prototype.
 
 Each step is one pull request into `obsidian-plugin`, and leaves a plugin that works. After the last step the branch goes into `integration`.
