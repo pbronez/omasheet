@@ -31,6 +31,7 @@ Yes, with a small patch. Upstream has no feature for it: `polars-async` and `pol
 | With Polars | size (`z`) | 15.1 MB | 4.0 MB |
 | With all the app's Polars features | size (`z`) | 22.4 MB | 6.3 MB |
 
+- The table and the timings are from before the plugin's engine returned results as data (pull request 56). Built again with that, for speed, it is 4.8 MB (2.0 MB packed) without Polars and 31.8 MB (7.0 MB packed) with it, and the plugin's 20 tests pass with either.
 - The plugin carries the engine as text, which adds a third: 9.2 MB in place of 2.6 MB.
 - `wasm-opt -Oz` takes the fast build with Polars from 31.5 to 22.6 MB raw, but only to 6.85 MB packed. It needs ten minutes for that.
 - Compiling the module takes 66 ms in Chromium in place of 10 ms. The first calculation of a 100-row sheet takes 4 to 79 ms in place of 0.3 to 13 ms.
