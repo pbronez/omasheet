@@ -275,6 +275,10 @@ pub struct Engine<'p> {
     now: i64,
     /// The state of the generator `rand`, `roll` and `pick` draw from.
     rng: std::cell::Cell<u64>,
+    /// When to stop calculating, by the clock of [`utc_now`], and how many
+    /// expressions are left to evaluate before the clock is looked at again.
+    stop_at: std::cell::Cell<Option<i64>>,
+    ticks: std::cell::Cell<u32>,
 }
 
 /// The complaint about a file that names a time zone there is none of.
@@ -626,6 +630,10 @@ impl<'p> Engine<'p> {
         // Moved in last: every other field is made from it.
         Engine {
             rng: std::cell::Cell::new(seed),
+            stop_at: std::cell::Cell::new(
+                options.limits.map(|l| utc_now().saturating_add(l.micros)),
+            ),
+            ticks: std::cell::Cell::new(0),
             tables,
             held: RefCell::new(
                 prog.sheets
@@ -700,6 +708,45 @@ impl<'p> Engine<'p> {
             now,
             prog,
         }
+    }
+
+    /// Give an engine with [`Limits`] `micros` more to calculate in, from now.
+    pub fn allow(&self, micros: i64) {
+        if self.options.limits.is_some() {
+            self.stop_at.set(Some(utc_now().saturating_add(micros)));
+            self.ticks.set(0);
+        }
+    }
+
+    /// Whether the time [`Limits`] gives has run out. Reading the clock costs
+    /// more than most expressions do, so it is read once in many of them.
+    fn out_of_time(&self) -> bool {
+        const EVERY: u32 = 512;
+        let Some(stop_at) = self.stop_at.get() else {
+            return false;
+        };
+        let ticks = self.ticks.get();
+        if ticks > 0 {
+            self.ticks.set(ticks - 1);
+            return false;
+        }
+        let over = utc_now() >= stop_at;
+        // Once over, it is over for every expression until `allow`.
+        self.ticks.set(if over { 0 } else { EVERY });
+        over
+    }
+
+    /// Counts writing out `n` values towards the next look at the clock.
+    fn spent(&self, n: usize) {
+        let n = u32::try_from(n).unwrap_or(u32::MAX);
+        self.ticks.set(self.ticks.get().saturating_sub(n));
+    }
+
+    /// The most values a range is written out as here.
+    fn list_max(&self) -> usize {
+        self.options
+            .limits
+            .map_or(LIST_MAX, |l| l.values.min(LIST_MAX))
     }
 
     /// Calculate every constant and cell, in dependency order.
@@ -3673,6 +3720,9 @@ impl<'p> Engine<'p> {
 
     pub fn eval(&self, node: &Node, fr: &mut Frames) -> R {
         let span = node.span;
+        if self.out_of_time() {
+            return fail(span, "this takes too long to calculate, so it was stopped");
+        }
         match &node.kind {
             Ir::Error => Err(Fail::Poison),
             Ir::Lit(l) => Ok(Value::from_lit(l)),
@@ -4093,9 +4143,10 @@ impl<'p> Engine<'p> {
             } else {
                 hi
             };
-            if end.saturating_sub(lo) > LIST_MAX as i64 {
+            if end.saturating_sub(lo) > self.list_max() as i64 {
                 return fail(node.span, "this range is too long to write out");
             }
+            self.spent(end.saturating_sub(lo).max(0) as usize);
             Ok((lo..end).map(Value::int).collect())
         })())
     }
@@ -4158,7 +4209,8 @@ impl<'p> Engine<'p> {
                     single => out.push(single),
                 },
             }
-            if out.len() > LIST_MAX {
+            self.spent(1);
+            if out.len() > self.list_max() {
                 return fail(span, "this vector is too long");
             }
             Ok(())
@@ -4204,9 +4256,10 @@ impl<'p> Engine<'p> {
                         } => {
                             let start = lo.saturating_add(after as i64);
                             let end = if exclusive { hi } else { hi.saturating_add(1) };
-                            if end.saturating_sub(start) > LIST_MAX as i64 {
+                            if end.saturating_sub(start) > self.list_max() as i64 {
                                 return fail(span, "this range is too long to write out");
                             }
+                            self.spent(end.saturating_sub(start).max(0) as usize);
                             Rc::new((start..end).map(Value::int).collect())
                         }
                         single => Rc::new(vec![single]),
@@ -5758,6 +5811,12 @@ impl<'p> Engine<'p> {
                         } => {
                             let lo = if after { lo + 1 } else { lo };
                             let hi = if exclusive { hi - 1 } else { hi };
+                            if self.options.limits.is_some()
+                                && hi.saturating_sub(lo) >= self.list_max() as i64
+                            {
+                                return fail(arg.span, "this range is too long to write out");
+                            }
+                            self.spent(hi.saturating_sub(lo).max(0) as usize);
                             items.push(Items::Many(Rc::new((lo..=hi).map(Value::int).collect())));
                         }
                         Value::Row(row) => {

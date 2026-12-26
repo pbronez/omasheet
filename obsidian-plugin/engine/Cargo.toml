@@ -8,11 +8,13 @@ license = "MIT"
 publish = false
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 omasheet-md = { path = "../../omasheet-md", default-features = false }
 omasheet-engine = { path = "../../omasheet-engine", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 siquant = { path = "../../vendor/siquant" }
 # The clock and the time zones, which a browser has no files for.
 jiff = { version = "1", features = ["js", "tzdb-bundle-always"] }

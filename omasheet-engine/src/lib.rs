@@ -94,6 +94,20 @@ pub struct Options {
     /// at once, as it always did; the document sets it to the number of
     /// rows over which it pages a sheet.
     pub defer_rows: Option<usize>,
+    /// How long a calculation may take and how much it may write out, for a
+    /// host that a runaway formula must not stop. `None` is no limit.
+    pub limits: Option<Limits>,
+}
+
+/// What stops a runaway formula. The formula being calculated when one of
+/// these is reached is in error, with a diagnostic that says so.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// How long an engine calculates, in microseconds from when it is made.
+    /// [`Engine::allow`] gives it more time.
+    pub micros: i64,
+    /// The most values a range or a vector is written out as.
+    pub values: usize,
 }
 
 /// Whether a column is calculated by Polars over the whole column or by the

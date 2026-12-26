@@ -314,6 +314,8 @@ dependencies = [
  "jiff",
  "omasheet-engine",
  "omasheet-md",
+ "serde",
+ "serde_json",
  "siquant",
 ]
 
