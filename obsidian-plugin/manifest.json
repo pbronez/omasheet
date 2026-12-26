@@ -1,9 +1,6 @@
 {
-  "id": "omasheet",
-  "name": "Omasheet",
   "version": "0.1.0",
   "minAppVersion": "1.15.0",
-  "description": "Calculates omx blocks and {{ }} values in your notes, with units, money and dates.",
   "author": "Omasheet",
   "isDesktopOnly": false
 }

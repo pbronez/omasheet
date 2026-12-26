@@ -1,6 +1,6 @@
 # Omasheet in Obsidian
 
-A plugin that calculates `omx` blocks and `{{ }}` values inside Obsidian notes, on a computer and on a phone. It is being built in the six steps of [its spec](../docs/obsidian-plugin-spec.md), and is not something to rely on yet.
+A plugin that calculates `omx` blocks and `{{ }}` values inside Obsidian notes, on a computer and on a phone. The lite version is being built in the steps of [its spec](../docs/obsidian-plugin-spec.md), and is not something to rely on yet.
 
 It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issues/2). The [situation document](../docs/research/obsidian-situation.md) explains the choices behind it. The [prototype](prototype/README.md) that settled how it should look and feel is in `prototype/`.
 
@@ -11,9 +11,25 @@ It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issue
 | 3. Editing the source | To do |
 | 4. Editing in the table | To do |
 | 5. Money and exchange rates | To do |
-| 6. Finish | To do |
+| 6. `.omx` files | To do |
+| 7. Finish | To do |
 
-## What it does
+## Two plugins, one codebase
+
+| | `omasheet-obsidian-lite` | `omasheet-obsidian` |
+| --- | --- | --- |
+| For | Calculating inside a note | All of Omasheet inside Obsidian |
+| Has | Values, sheets and plots in notes, and single `.omx` files | The same, plus a full sheet interface, and import and export |
+| Engine | Without Polars, so slower on big sheets | With Polars |
+| Build | `npm run build -- --lite` | `npm run build` |
+| In Obsidian | Omasheet Lite, id `omasheet-lite` | Omasheet, id `omasheet` |
+| State | Being built | Not started. The build differs from the lite one only in name so far |
+
+Obsidian [doesn't allow "obsidian"](https://docs.obsidian.md/Reference/Manifest) in a plugin's id or name, so the names there are shorter.
+
+Both are built from the same files. What only the full one does goes behind `if (!LITE)`, and is left out of the lite one. `edition.mjs` holds the flag and the names.
+
+## What the lite version does
 
 - Reading view shows the results of a note: named values, sheets, plots and `{{ }}` values in the text. So do embedded notes, hover previews and Obsidian's own export to PDF. Editing view shows the source for now.
 - Only a note with an `omx` block or the property `omx: true` is calculated, so `{{date}}` in a template is left alone.
@@ -22,7 +38,7 @@ It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issue
 - A note that is open twice shows the same results in both, also while it is being typed in.
 - A result that needs an exchange rate has a star, and the block says from which date the rates are. They are the latest from the day the plugin was built.
 
-The engine runs inside the plugin, compiled to WebAssembly, so nothing else has to be installed and it works offline and on a phone. It has no Polars, so a sheet that reads its rows from a Parquet, CSV, Excel or JSON file is refused with a message.
+The engine runs inside the plugin, compiled to WebAssembly, so nothing else has to be installed and it works offline and on a phone. The lite version has no Polars, so a sheet that reads its rows from a Parquet, CSV, Excel or JSON file is refused with a message.
 
 ## Build it
 
@@ -34,14 +50,14 @@ cargo install wasm-bindgen-cli --version 0.2.130
 cd obsidian-plugin
 npm install
 npm run engine
-npm run build
+npm run build -- --lite
 npm run check
 npm test
 ```
 
 `npm run build` also fetches the latest exchange rates. Without a network it says so and keeps the newest it has.
 
-Copy `dist/` into a vault you can afford to lose, as `.obsidian/plugins/omasheet/`, and turn the plugin on in Obsidian's settings.
+Copy `dist/omasheet-lite/` into `.obsidian/plugins/` of a vault you can afford to lose, and turn the plugin on in Obsidian's settings.
 
 ## How it is put together
 

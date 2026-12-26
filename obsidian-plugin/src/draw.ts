@@ -134,7 +134,7 @@ function drawSheet(el: HTMLElement, item: Item, host: Host) {
       const line = el.createDiv({ cls: "omx-more", text: `The first ${count(rows.length)} of ${count(total)} rows. ` });
       if (more) tap(line.createEl("button", { text: "Show more" }), () => more(name));
     }
-    if (total > LONG) el.createDiv({ cls: "omx-quiet omx-long", text: "The Omasheet app suits a sheet this long better." });
+    if (LITE && total > LONG) el.createDiv({ cls: "omx-quiet omx-long", text: "The Omasheet app suits a sheet this long better." });
   }
   const mistakes = item.mistakes ?? [];
   for (const mistake of mistakes.slice(0, LISTED)) {

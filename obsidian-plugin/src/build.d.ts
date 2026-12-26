@@ -1,3 +1,6 @@
+/** Whether this is the lite plugin. `build.mjs` fills it in. */
+declare const LITE: boolean;
+
 // The files `npm run engine` and `npm run build` make.
 declare module "*.b64" {
   const text: string;
