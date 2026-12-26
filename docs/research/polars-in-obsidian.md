@@ -2,7 +2,7 @@
 
 *Findings, December 26, 2026, for [issue 52](https://github.com/pbronez/omasheet/issues/52). Measured with Polars 0.55.2 and Omasheet 0.1.15.*
 
-**Polars runs in WebAssembly after a small patch, and gives the right answers. It is not worth shipping in the plugin.** It makes the download three and a half times as big, and only joins get much faster. No function needs it. The plugin should stay without it.
+**Polars runs in WebAssembly after a small patch, and gives the right answers. It is not worth its size in a plugin for calculating in notes.** It makes the download three and a half times as big, and only joins get much faster. No function needs it. The plugin built today therefore stays without it, as `omasheet-obsidian-lite`. A separate plugin, `omasheet-obsidian`, is to have it: see the [recommendation](#recommendation).
 
 **It has not been measured on an iPhone.** Every number here is from Node 22 and headless Chromium 159 on one Linux computer.
 
@@ -85,12 +85,27 @@ error: cannot read `sales.parquet`: this build of Omasheet reads no other files
 
 ## Recommendation
 
-1. **Keep the plugin without Polars.** Close the question for the first version.
-2. **Speed up drawing first.** That is where the time goes in a long table.
-3. **If joins get slow, improve Omasheet's own join.** It is the only slow spot found, and mending it would help every build without the download.
-4. **Read Parquet separately, if it is wanted.** It needs a way to hand the engine a file's contents, not all of Polars' reading. This has not been tried.
+There are to be two plugins, decided on December 26, 2026:
 
-Look at it again if Polars supports the browser itself, or if notes with tens of thousands of joined rows turn out to matter.
+| | `omasheet-obsidian-lite` | `omasheet-obsidian` |
+| --- | --- | --- |
+| Status | Being built | Not built; a prototype comes first |
+| For | Calculating and editing inside a note | All of Omasheet in Obsidian, with a full sheet view |
+| Polars | No | Yes |
+| Importing and exporting other files | No | Yes |
+| `.omx` files | Yes, but slow with large sheets | Yes |
+
+For **`omasheet-obsidian-lite`**:
+
+1. **Speed up drawing first.** That is where the time goes in a long table.
+2. **If joins get slow, improve Omasheet's own join.** It is the only slow spot found, and mending it would help every build without the download.
+
+For **`omasheet-obsidian`**:
+
+1. **Start from the build described here**, and load it the asynchronous way. The usual way fails above 8 MB.
+2. **Try it on an iPhone early.** Its size and memory use there are the largest unknowns.
+3. **Hand the engine a file's contents.** Polars in this build calculates but reads no files. With `parquet` and `csv` on, reading still fails, as a browser has no file system. Importing needs its own way in, which has not been tried.
+4. **Turn the `Document` on without `files`.** The part of the engine that edits a file is behind that feature now, and a sheet view needs it. An earlier experiment compiled it for WebAssembly without Polars.
 
 ## Not known
 
@@ -100,7 +115,7 @@ Look at it again if Polars supports the browser itself, or if notes with tens of
 
 ## Try it
 
-The build is in the repository, but nothing uses it. From `obsidian-plugin/`, with what the [plugin's README](../../obsidian-plugin/README.md) asks for:
+The build is in the repository, but no plugin uses it yet. From `obsidian-plugin/`, with what the [plugin's README](../../obsidian-plugin/README.md) asks for:
 
 ```sh
 npm run engine:polars   # downloads and patches Polars, then builds: about 8 minutes
