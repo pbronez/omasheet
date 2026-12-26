@@ -7,8 +7,9 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["columnar"]
+default = ["files"]
 columnar = ["omasheet-engine/columnar"]
+files = ["omasheet-engine/files"]
 
 [dependencies]
 omasheet-engine = { path = "../omasheet-engine", default-features = false }

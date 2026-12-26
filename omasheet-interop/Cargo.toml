@@ -13,7 +13,7 @@ siquant.workspace = true
 calamine.workspace = true
 rust_xlsxwriter.workspace = true
 csv.workspace = true
-polars.workspace = true
+polars = { workspace = true, features = ["parquet", "csv"] }
 serde_json.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]

@@ -1,17 +1,22 @@
 // Copyright (c) 2026 Stephen Roe
 
-//! What stands for `table` in a build without the `columnar` feature: a sheet
+//! What stands for `table` in a build without the `files` feature: a sheet
 //! whose rows live in another file is refused with a diagnostic, and no
-//! column is ever held as a dataframe's.
+//! column is ever read from one.
 
 use crate::eval::Scalar;
 use omasheet_omx::{Diagnostic, Program};
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "columnar")]
+pub use polars::prelude::Column as PlColumn;
+
 /// A Polars column, of which there are none.
+#[cfg(not(feature = "columnar"))]
 #[derive(Clone)]
 pub enum PlColumn {}
 
+#[cfg(not(feature = "columnar"))]
 impl PlColumn {
     pub fn len(&self) -> usize {
         match *self {}
@@ -21,7 +26,7 @@ impl PlColumn {
     }
 }
 
-/// See the `columnar` build's; never made here.
+/// See the `files` build's; never made here.
 #[derive(Clone)]
 pub enum ColumnCache {}
 
@@ -58,6 +63,10 @@ pub enum Held {
 
 impl Held {
     pub fn read(&self) -> Option<PlColumn> {
+        None
+    }
+    #[cfg(feature = "columnar")]
+    pub fn groups(&self) -> Option<Vec<(usize, usize)>> {
         None
     }
     pub fn read_range(&self, _: usize, _: usize) -> Option<PlColumn> {
