@@ -41,10 +41,11 @@ csv = "1"
 polars = { version = "0.55", default-features = false, features = [
     "lazy",
     "propagate_nans",
-    "parquet",
-    # A big CSV is read through a Parquet copy (open-a-big-csv D153).
-    "csv",
+    # `parquet` and `csv` are asked for by the crates that read files: they
+    # bring in the streaming engine, and with it a network client.
     "dtype-decimal",
+    # A complex number, a point and an uncertain number are structs.
+    "dtype-struct",
     # A Parquet column of an Arrow extension type this does not know, such as
     # `geoarrow.wkb`, is read as its storage and not refused.
     "dtype-extension",

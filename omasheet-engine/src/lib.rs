@@ -6,7 +6,7 @@
 //! does; each returns what to print and the diagnostics, already rendered.
 
 pub mod datefmt;
-#[cfg(feature = "columnar")]
+#[cfg(feature = "files")]
 pub mod doc;
 pub mod eval;
 pub mod locale;
@@ -20,25 +20,25 @@ pub mod value;
 pub mod window;
 pub mod zone;
 
-#[cfg(feature = "columnar")]
+#[cfg(feature = "files")]
 pub use doc::Document;
 pub use eval::Engine;
-#[cfg(feature = "columnar")]
+#[cfg(feature = "files")]
 mod copyframe;
 #[cfg(feature = "columnar")]
 pub mod dtype;
-#[cfg(feature = "columnar")]
+#[cfg(feature = "files")]
 pub mod geoparquet;
-#[cfg(feature = "columnar")]
+#[cfg(feature = "files")]
 pub mod jsoncopy;
 #[cfg(feature = "columnar")]
 pub mod lower;
-#[cfg(feature = "columnar")]
+#[cfg(feature = "files")]
 pub mod table;
-#[cfg(not(feature = "columnar"))]
+#[cfg(not(feature = "files"))]
 #[path = "table_none.rs"]
 pub mod table;
-#[cfg(feature = "columnar")]
+#[cfg(feature = "files")]
 pub mod xlsxcopy;
 
 pub use omasheet_omx as omx;
