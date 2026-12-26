@@ -1,7 +1,17 @@
+// The host passes what `alloc` gave it, and nothing else calls these.
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+pub mod edit;
+pub mod field;
+pub mod note;
+pub mod places;
+pub mod rates;
+pub mod show;
+mod source;
+
 use omasheet_engine::Options;
 use omasheet_md::{Format, render};
 use siquant::{Registry, Scope, Unit};
-use std::sync::Mutex;
 static mut LAST: String = String::new();
 #[unsafe(no_mangle)]
 pub extern "C" fn alloc(n: usize) -> *mut u8 {
@@ -108,20 +118,42 @@ fn line(symbol: &str, unit: &Unit, group: &str) -> String {
         unit.dims()
     )
 }
-/// The exchange rates in use and their date, as [`shift_rates`] found them.
-static RATES: Mutex<Option<(String, Vec<(String, f64)>)>> = Mutex::new(None);
+/// Answers `n` bytes of JSON at `p` (freed here): `{"read": …}`, a
+/// [`note::Request`], with a [`note::Note`], and `{"edit": …}`, an
+/// [`edit::Request`], with an [`edit::Edit`]. Returns 0 where it is neither,
+/// and the answer is then what is wrong with it.
+#[unsafe(no_mangle)]
+pub extern "C" fn ask(p: *mut u8, n: usize) -> u32 {
+    let text = unsafe { String::from_utf8_unchecked(Vec::from_raw_parts(p, n, n)) };
+    let said = match serde_json::from_str::<Ask>(&text) {
+        Ok(Ask::Read(request)) => serde_json::to_string(&note::read(&request)),
+        Ok(Ask::Edit(request)) => serde_json::to_string(&edit::edit(&request)),
+        Err(e) => Err(e),
+    };
+    let ok = said.is_ok();
+    unsafe { LAST = said.unwrap_or_else(|e| e.to_string()) };
+    ok as u32
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Ask {
+    Read(note::Request),
+    Edit(edit::Request),
+}
+/// The place of the formula being calculated, or `u32::MAX`. A host reads it
+/// after the module stopped for want of memory, starts a fresh one, and names
+/// the place in the request's `stopped`.
+#[unsafe(no_mangle)]
+pub extern "C" fn running() -> u32 {
+    note::RUNNING.load(std::sync::atomic::Ordering::Relaxed)
+}
 /// Puts the exchange rates in `n` bytes of JSON at `p` (freed here) in use, in
 /// the form currency-api serves them. Returns how many, 0 when it can't read
 /// them and the ones before stay.
 #[unsafe(no_mangle)]
 pub extern "C" fn set_rates(p: *mut u8, n: usize) -> u32 {
     let text = unsafe { String::from_utf8_unchecked(Vec::from_raw_parts(p, n, n)) };
-    let Ok((date, rates, _)) = omasheet_engine::rates::parse(&text) else {
-        return 0;
-    };
-    *RATES.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    let rates = rates.iter().map(|(code, r)| (code.as_str(), *r));
-    Registry::builtin().set_rates(&date, rates) as u32
+    rates::hold().take(&text) as u32
 }
 /// Sets the exchange rates: the ones in use with `shift` 0, and otherwise
 /// ones moved by it, each currency by another amount. What a note comes to
@@ -129,17 +161,9 @@ pub extern "C" fn set_rates(p: *mut u8, n: usize) -> u32 {
 /// rates in use is the answer.
 #[unsafe(no_mangle)]
 pub extern "C" fn shift_rates(shift: f64) {
-    let reg = Registry::builtin();
-    let mut kept = RATES.lock().unwrap_or_else(|e| e.into_inner());
-    let (date, rates) = kept.get_or_insert_with(|| {
-        let codes = reg.units().filter(|u| u.currency && u.symbol != "USD");
-        let rates = codes.filter_map(|u| Some((u.symbol.to_lowercase(), reg.rate(u.symbol)?)));
-        (reg.rates_as_of(), rates.collect())
-    });
-    let moved = rates.iter().enumerate();
-    let moved = moved.map(|(n, (code, r))| (code.as_str(), r * (1.0 + shift * (n + 1) as f64)));
-    reg.set_rates(date, moved);
-    unsafe { LAST = date.clone() };
+    let mut held = rates::hold();
+    held.set(shift);
+    unsafe { LAST = held.date() };
 }
 /// `kilogram` for `kg`; nothing for a unit made of others, as `m.s^-1` is.
 fn name(symbol: &str) -> String {
@@ -153,11 +177,11 @@ fn name(symbol: &str) -> String {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn out_ptr() -> *const u8 {
-    let s: &String = unsafe { &*&raw const LAST };
-    s.as_ptr()
+    let last = &raw const LAST;
+    unsafe { &*last }.as_ptr()
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn out_len() -> usize {
-    let s: &String = unsafe { &*&raw const LAST };
-    s.len()
+    let last = &raw const LAST;
+    unsafe { &*last }.len()
 }

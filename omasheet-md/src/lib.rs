@@ -15,7 +15,7 @@ use omasheet_engine::omx::colfmt::Format as ColFormat;
 use omasheet_engine::omx::file::{is_zone_name, parse_file};
 use omasheet_engine::omx::ir::{ColSel, Func, Ir, Node};
 use omasheet_engine::omx::style::blocks as outline_blocks;
-use omasheet_engine::omx::{Diagnostic, Sources, Span, compile, compile_expr};
+use omasheet_engine::omx::{Diagnostic, Program, Sources, Span, compile, compile_expr};
 use omasheet_engine::value::View;
 use omasheet_engine::{Engine, Options, Outcome, Value, base_of, table};
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
@@ -116,28 +116,36 @@ fn front_matter(text: &str) -> Front {
     Front::default()
 }
 
-/// A fenced `omx` block: all of it, and the parts of it that are source.
-struct Block {
-    range: Range<usize>,
-    source: Vec<Range<usize>>,
+/// A fenced `omx` block: all of it, its first line's words, and the parts of it that are source.
+pub struct Block {
+    pub range: Range<usize>,
+    /// What follows the backticks of its first line: `omx`.
+    pub info: String,
+    pub source: Vec<Range<usize>>,
 }
 
 /// The `omx` blocks of a document, and the parts of it where `{{` is not
 /// an interpolation: code, HTML and the front matter.
-fn scan(text: &str) -> (Vec<Block>, Vec<Range<usize>>) {
+pub fn scan(text: &str) -> (Vec<Block>, Vec<Range<usize>>) {
     let mut blocks = Vec::new();
     let mut skip = Vec::new();
     let mut open: Option<Block> = None;
     for (event, range) in Parser::new_ext(text, extensions()).into_offset_iter() {
         match event {
             Event::Start(Tag::CodeBlock(kind)) => {
-                let omx = matches!(&kind, CodeBlockKind::Fenced(info)
-                    if info.split_whitespace().next() == Some("omx"));
                 skip.push(range.clone());
-                open = omx.then_some(Block {
-                    range,
-                    source: Vec::new(),
-                });
+                open = match kind {
+                    CodeBlockKind::Fenced(info)
+                        if info.split_whitespace().next() == Some("omx") =>
+                    {
+                        Some(Block {
+                            range,
+                            info: info.to_string(),
+                            source: Vec::new(),
+                        })
+                    }
+                    _ => None,
+                };
             }
             Event::End(TagEnd::CodeBlock) => blocks.extend(open.take()),
             Event::Text(_) => {
@@ -158,7 +166,7 @@ fn scan(text: &str) -> (Vec<Block>, Vec<Range<usize>>) {
 /// Each `{{ expression }}` outside `skip`: all of it, and the expression.
 /// A `{{` that is not closed in its paragraph, or follows a backslash, is
 /// text.
-fn interpolations(text: &str, skip: &[Range<usize>]) -> Vec<(Range<usize>, Range<usize>)> {
+pub fn interpolations(text: &str, skip: &[Range<usize>]) -> Vec<(Range<usize>, Range<usize>)> {
     let mut found = Vec::new();
     let mut at = 0;
     while let Some(open) = text[at..].find("{{").map(|i| at + i) {
@@ -399,10 +407,43 @@ fn aggregate_of(node: &Node) -> Option<(usize, usize)> {
     }
 }
 
+/// The format a value in a sentence is shown by, where `node`, its expression,
+/// reads a column or a cell of one that has a format.
+pub fn shown_format(program: &Program, node: &Node) -> Option<ColFormat> {
+    let format_of = |(t, c): (usize, usize)| {
+        program
+            .sheets
+            .get(t)?
+            .cols
+            .get(c)?
+            .shown_format()
+            .map(std::borrow::Cow::into_owned)
+    };
+    column_read(node)
+        .and_then(format_of)
+        // A total of a column of quantities is a quantity of its unit, which
+        // a total of numbers has no such format to say.
+        .or_else(|| {
+            aggregate_of(node)
+                .and_then(format_of)
+                .filter(|f| matches!(f, ColFormat::Quantity(_)))
+        })
+        // A value in a sentence has no column head to give its unit.
+        .map(|f| match f {
+            ColFormat::Quantity(mut q) => {
+                let mut n = q.number.unwrap_or_default();
+                n.unit_down = true;
+                q.number = Some(n);
+                ColFormat::Quantity(q)
+            }
+            other => other,
+        })
+}
+
 /// Rows and columns of a sheet as a Markdown table, numbers to the right.
 fn sheet(
     engine: &Engine,
-    program: &omasheet_engine::omx::Program,
+    program: &Program,
     view: &View,
     format: Format,
     decl: Option<&omasheet_engine::omx::file::SheetDecl>,
@@ -806,35 +847,7 @@ pub fn render(name: &str, text: &str, load: &Load, format: Format, options: Opti
                 continue;
             }
         };
-        // What reads one column, or a cell of it, shows by its format.
-        let format_of = |(t, c): (usize, usize)| {
-            program
-                .sheets
-                .get(t)?
-                .cols
-                .get(c)?
-                .shown_format()
-                .map(std::borrow::Cow::into_owned)
-        };
-        let shown_by = column_read(&node)
-            .and_then(format_of)
-            // A total of a column of quantities is a quantity of its unit, which
-            // a total of numbers has no such format to say.
-            .or_else(|| {
-                aggregate_of(&node)
-                    .and_then(format_of)
-                    .filter(|f| matches!(f, ColFormat::Quantity(_)))
-            })
-            // A value in a sentence has no column head to give its unit.
-            .map(|f| match f {
-                ColFormat::Quantity(mut q) => {
-                    let mut n = q.number.unwrap_or_default();
-                    n.unit_down = true;
-                    q.number = Some(n);
-                    ColFormat::Quantity(q)
-                }
-                other => other,
-            });
+        let shown_by = shown_format(&program, &node);
         let shown_by = shown_by.as_ref();
         // A sheet stands apart from the text around it.
         let apart = |view: &View| {

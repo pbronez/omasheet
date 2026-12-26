@@ -56,16 +56,29 @@ Copy `dist/` into a vault you can afford to lose, as `.obsidian/plugins/omasheet
 
 ## How it is put together
 
-- `engine/`: a small crate around `omasheet-md` that renders a note.
+- `engine/`: the Rust crate that becomes the plugin's engine. See [the engine](#the-engine).
 - `src/main.js`: finds the blocks and values of a note, has the engine calculate them, and draws them in both views.
 - `src/money.js`: how an amount of money is shown, with its tests beside it. `src/currencies.js` lists the currencies Omasheet knows.
 - `src/fields.js`: takes a written value apart for editing and writes it back the same way, with its tests beside it.
 - `omasheet-engine` and `omasheet-md` have a `columnar` feature, on by default, that holds everything needing Polars. The plugin turns it off.
 
+## The engine
+
+`engine/` is the first of the [spec's](../docs/obsidian-plugin-spec.md) six steps. The plugin still draws notes through the older `render_md`, and moves to this interface in the steps that follow.
+
+Its one function `ask` takes JSON and answers with JSON:
+
+- `{"read": {"text": …}}` calculates a note. The answer lists each value, sheet, plot and `{{ }}` with its result. Each is `ready`, `waiting` for something else, or a `mistake`, which says what is wrong, where, and how to fix it. A mistake never changes another result, except to leave what depends on it waiting. `note.rs` describes every field.
+- `{"edit": {"text": …, "from": …, "to": …, "typed": …}}` gives the change to a note that writes a typed value, another `unit`, or the same amount in another unit (`convert`). Only the value changes, never the text around it.
+
+Places count as Obsidian's editor does, in UTF-16 units. A note gets about two seconds, after which the formula being calculated is a mistake and the rest is still worked out. Should the module run out of memory, `running` tells which formula was at work, and naming it in `stopped` leaves it out the next time.
+
+`cargo test` in `engine/` runs the calculation cases of the [situation document](../docs/research/obsidian-situation.md) and the spec, by their numbers. `npm test` also tries the compiled module, once `npm run engine` has built it.
+
 ## Not done
 
 - It has been tried on Obsidian 1.15.1 only, on a Mac, an iPhone and Linux.
-- Only the display of money and the reading of fields have automated tests.
+- The drawing of notes in Obsidian has no automated tests. The engine, the display of money and the reading of fields do.
 - A note can't use values from an `.omx` file. See [the issue](https://github.com/pbronez/omasheet/issues/47).
 - Whole rows and columns can only be added or deleted in the source, apart from a new last row. See [the issue](https://github.com/pbronez/omasheet/issues/51).
 - Footnotes in reading view, and `{{` in LaTeX, do not work yet.
