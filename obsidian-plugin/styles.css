@@ -62,6 +62,7 @@ table.omx-sheet.omx-sheet td.omx-culprit { color: var(--text-error); text-decora
 .omasheet-screen { position: absolute; inset: 0; }
 /* Obsidian's status bar floats over the corner of the tab. */
 body:not(.is-mobile) .omasheet-screen { bottom: var(--status-bar-height, 26px); }
+body.is-phone .omasheet-screen { bottom: 84px; }
 .omasheet-loading { position: absolute; inset: 0; display: grid; place-content: center; color: var(--text-muted); background: var(--background-primary); }
 .omasheet-data { display: grid; justify-items: center; align-content: center; height: 100%; }
 .omasheet-path { width: 100%; }
