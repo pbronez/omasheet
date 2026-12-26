@@ -1,5 +1,6 @@
 // Starts the app's window in a page. The page is given `Module.omasheet`, whose
 // functions Tabs.qml calls through `Vault`, and calls the functions bound below.
+#include <QScreen>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>

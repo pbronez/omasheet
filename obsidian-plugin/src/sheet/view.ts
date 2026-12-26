@@ -11,6 +11,7 @@ export class SheetView extends TextFileView implements Tab {
   private tabId = `tab${++count}`;
   private el?: HTMLElement;
   private shown?: string;
+  private typing?: HTMLElement;
 
   constructor(leaf: WorkspaceLeaf, sheets: SheetApp) {
     super(leaf);
@@ -44,6 +45,7 @@ export class SheetView extends TextFileView implements Tab {
     this.shown = path;
     this.contentEl.addClass("omasheet-sheet");
     const el = (this.el = this.contentEl.createDiv("omasheet-screen"));
+    el.addEventListener("pointerdown", () => window.setTimeout(() => this.keys()));
     const note = this.contentEl.createDiv({ cls: "omasheet-loading", text: "Opening…" });
     this.sheets.open(this.tabId, path, el, this, data).then(
       () => note.remove(),
@@ -69,7 +71,7 @@ export class SheetView extends TextFileView implements Tab {
     this.sheets.close(this.tabId);
     const { el } = this;
     window.setTimeout(() => el.remove(), 200);
-    this.el = this.shown = undefined;
+    this.el = this.shown = this.typing = undefined;
     this.tabId = `tab${++count}`;
   }
 
@@ -82,5 +84,21 @@ export class SheetView extends TextFileView implements Tab {
   }
   focus() {
     this.sheets.activate(this.tabId);
+    this.keys();
   }
+
+  /**
+   * Gives the app the keyboard. Qt does so only when it thinks it has not got
+   * it, and is not told when Obsidian takes it, for a dialog or another tab.
+   */
+  private keys() {
+    const root = this.el?.firstElementChild?.shadowRoot;
+    if (!root) return;
+    if (!root.activeElement) {
+      const last = this.typing?.isConnected ? this.typing : root.querySelector<HTMLElement>(".qt-window-focus-helper");
+      last?.focus();
+    }
+    root.addEventListener("focusin", this.typed);
+  }
+  private typed = (e: Event) => (this.typing = e.target as HTMLElement);
 }

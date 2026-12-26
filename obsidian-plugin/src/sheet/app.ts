@@ -1,7 +1,7 @@
 // The Omasheet app, compiled to WebAssembly: one for all the tabs, started with
 // the first of them. sheet/main.cpp has the other side of what is called here.
 import { type App, Notice, TFile } from "obsidian";
-import start from "../../build/sheet.js";
+import start from "../../build/sheet.cjs";
 import { Disk, ROOT, type FS } from "./disk.ts";
 import { pickFile, pickName } from "./pick.ts";
 import { theme } from "./theme.ts";

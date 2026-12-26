@@ -6,7 +6,7 @@ import { closePopovers } from "./draw.ts";
 import { Engine } from "./engine.ts";
 import { Notes } from "./notes.ts";
 import { Reading } from "./reading.ts";
-import { addSheets } from "./sheet/index.ts";
+import type { addSheets } from "./sheet/index.ts";
 
 async function load(): Promise<Engine> {
   const zipped = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0));
@@ -21,7 +21,7 @@ export default class OmasheetPlugin extends Plugin {
   sheets?: ReturnType<typeof addSheets>;
 
   async onload() {
-    if (!LITE) this.sheets = addSheets(this);
+    if (!LITE) this.sheets = require("./sheet/index.ts").addSheets(this);
     const engine = await load();
     const notes = new Notes((text, open) => engine.read(text, open));
     this.notes = notes;

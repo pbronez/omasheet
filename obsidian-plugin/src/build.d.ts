@@ -1,6 +1,9 @@
 /** Whether this is the lite plugin. `build.mjs` fills it in. */
 declare const LITE: boolean;
 
+/** For what only one edition has: esbuild leaves it out where `LITE` rules it out, but keeps an import. */
+declare function require(path: "./sheet/index.ts"): typeof import("./sheet/index.ts");
+
 // The files `npm run engine` and `npm run build` make.
 declare module "*.b64" {
   const text: string;
@@ -23,6 +26,6 @@ declare module "*/omasheet_obsidian_engine.js" {
   export function start(module: WebAssembly.Module): Exports;
 }
 /** The app, linked by Emscripten: `npm run sheet`. */
-declare module "*/build/sheet.js" {
+declare module "*/build/sheet.cjs" {
   export default function start(config: object): Promise<object>;
 }

@@ -4,7 +4,7 @@ import omasheet.host
 
 // In place of the app's App.qml: a window to each tab Obsidian opens, filling it.
 QtObject {
-    id: tabs
+    id: host
 
     property var open: ({})
     property Component fileType: Component { File {} }
@@ -17,7 +17,7 @@ QtObject {
         minimumHeight: 0
         flags: Qt.Window | Qt.FramelessWindowHint
         visibility: Window.FullScreen
-        cutHold: tabs.cutHold
+        cutHold: host.cutHold
         onNewFile: Vault.newFile()
         onNewWindow: Vault.openFile(file.filePath)
         onOpenFile: function(url) { Vault.openFile(file.localPath(url)); }
@@ -35,13 +35,13 @@ QtObject {
     }
 
     function openTab(id, path, screenName, dark) {
-        var file = fileType.createObject(tabs);
+        var file = fileType.createObject(host);
         file.followTheme(dark);
         file.openPath(path);
         var screens = Qt.application.screens, on = screens[screens.length - 1];
         for (var i = 0; i < screens.length; i++)
             if (screens[i].name === screenName) on = screens[i];
-        var window = view.createObject(tabs, { tabId: id, tab: 0, file: file, screen: on });
+        var window = view.createObject(host, { tabId: id, tab: 0, file: file, screen: on });
         open[id] = { file: file, window: window };
         window.requestActivate();
     }
@@ -61,7 +61,7 @@ QtObject {
     // Makes an .omx file of a workbook or a table of data. Gives "+" and what
     // the import left behind, or "-" and why there is none.
     function importFile(path, target) {
-        var file = fileType.createObject(tabs);
+        var file = fileType.createObject(host);
         var done = file.openPath(path) && file.saveUrl("file://" + target.split("/").map(encodeURIComponent).join("/"));
         var said = done ? "+" + file.notes : "-" + file.status;
         file.destroy();

@@ -13,5 +13,6 @@ target_link_libraries(omasheet PRIVATE ${RUST_LIB}
 qt_import_qml_plugins(omasheet PATH_TO_SCAN ${CMAKE_CURRENT_SOURCE_DIR}/qml)
 target_link_options(omasheet PRIVATE
   -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=64MB -sSTACK_SIZE=5MB
-  -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS,ENV,callMain,specialHTMLTargets,UTF16ToString,stringToUTF16,JSEvents,HEAPU8
+  -sFORCE_FILESYSTEM=1
   -sENVIRONMENT=web)
+set_target_properties(omasheet PROPERTIES QT_WASM_EXTRA_EXPORTED_METHODS "ENV")

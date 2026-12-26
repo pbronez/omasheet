@@ -1,4 +1,4 @@
-// Builds the app for a tab of the full plugin: build/sheet.js and build/sheet.wasm.gz.
+// Builds the app for a tab of the full plugin: build/sheet.cjs and build/sheet.wasm.gz.
 // Needs Emscripten 5.0.5 (EMSDK), Qt 6.12.1 built for it (QT_WASM, its folder),
 // Rust's wasm32-unknown-emscripten target, cmake and ninja. See sheet/README.md.
 import { execFileSync } from "node:child_process";
@@ -38,5 +38,5 @@ run("cargo", ["build", "--release", "--target", "wasm32-unknown-emscripten", "--
 const lib = `${process.cwd()}/${target}/wasm32-unknown-emscripten/release/libomasheet_sheet.a`.replace(`${process.cwd()}//`, "/");
 run(`${qt}/bin/qt-cmake`, ["-GNinja", "-S", "sheet", "-B", "build/sheet", "-DCMAKE_BUILD_TYPE=MinSizeRel", `-DRUST_LIB=${lib}`]);
 run("cmake", ["--build", "build/sheet"]);
-copyFileSync("build/sheet/omasheet.js", "build/sheet.js");
+copyFileSync("build/sheet/omasheet.js", "build/sheet.cjs");
 writeFileSync("build/sheet.wasm.gz", gzipSync(readFileSync("build/sheet/omasheet.wasm"), { level: 9 }));
