@@ -104,8 +104,9 @@ export class SheetView extends TextFileView implements Tab {
     const root = this.el?.firstElementChild?.shadowRoot;
     if (!root) return;
     if (!root.activeElement) {
-      const last = this.typing?.isConnected ? this.typing : root.querySelector<HTMLElement>(".qt-window-focus-helper");
-      last?.focus();
+      this.typing?.focus();
+      // What had it may be gone, or hidden as a field's is once the field is done with.
+      if (!root.activeElement) root.querySelector<HTMLElement>(".qt-window-focus-helper")?.focus();
     }
     root.addEventListener("focusin", this.typed);
   }

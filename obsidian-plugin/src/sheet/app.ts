@@ -29,6 +29,7 @@ const inVault = (path: string) => path.replace(`${ROOT}/`, "");
 /** What a tab gives to be told of what the app does with its file. */
 export interface Tab {
   wrote(text: string): void;
+  focus(): void;
 }
 
 export class SheetApp {
@@ -129,13 +130,16 @@ export class SheetApp {
     for (const { tab, path: shown } of this.tabs.values()) {
       if (shown === path) return tab.wrote(new TextDecoder().decode(data));
     }
-    const { vault } = this.app;
-    const file = vault.getAbstractFileByPath(path);
+    const { vault, workspace } = this.app;
+    const leaf = workspace.activeLeaf;
+    let file = vault.getAbstractFileByPath(path);
     const buffer = data.buffer as ArrayBuffer;
     try {
       if (file instanceof TFile) await vault.modifyBinary(file, buffer);
-      else await vault.createBinary(path, buffer);
+      else file = await vault.createBinary(path, buffer);
       new Notice(`Saved ${path}`);
+      // Saved under another name: the app goes on with that file, so its tab does too.
+      if (path.endsWith(".omx") && file instanceof TFile) await leaf?.openFile(file);
     } catch (e) {
       new Notice(`Could not save ${path}: ${(e as Error).message}`);
     }
@@ -154,7 +158,13 @@ export class SheetApp {
       newFile: () => void this.newFile(),
       closeTab: () => workspace.activeLeaf?.detach(),
       pick: (asked: number, save: boolean, title: string, filters: string, suffix: string, suggested: string) => {
-        const done = (path: string) => this.module.sheetPicked(asked, path && `${ROOT}/${path}`);
+        const done = (path: string) => {
+          this.module.sheetPicked(asked, path && `${ROOT}/${path}`);
+          // Obsidian gives the keyboard back to nobody once its dialog has gone.
+          window.setTimeout(() => {
+            for (const { tab } of this.tabs.values()) if (tab === (workspace.activeLeaf?.view as unknown)) tab.focus();
+          });
+        };
         if (save) return pickName(this.app, title, suffix, inVault(suggested), done);
         const kinds = [...(filters.split("\n")[0] ?? "").matchAll(/\*\.(\w+)/g)].map((m) => m[1]);
         pickFile(this.app, title, kinds, done);
