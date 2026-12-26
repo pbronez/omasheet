@@ -5,3 +5,5 @@ engine/target/
 dist-prototype/
 engine/polars/patched/
 engine/polars/target/
+sheet/patched/
+sheet/target/

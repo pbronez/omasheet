@@ -1867,8 +1867,8 @@ impl<'p> Engine<'p> {
         let read = |&(start, len): &(usize, usize)| {
             held.read_range(start, len).filter(|col| col.len() == len)
         };
-        let out: Vec<Option<PlColumn>> = if groups.len() == 1 {
-            vec![read(&groups[0])]
+        let out: Vec<Option<PlColumn>> = if groups.len() == 1 || cfg!(target_family = "wasm") {
+            groups.iter().map(read).collect()
         } else {
             std::thread::scope(|scope| {
                 let jobs: Vec<_> = groups
@@ -2760,7 +2760,8 @@ impl<'p> Engine<'p> {
                 Some((c, from, to, self.tables.get(t, c)?))
             })
             .collect();
-        if wanted.len() < 2 {
+        // A browser gives one thread, so there is nothing to share there either.
+        if wanted.len() < 2 || cfg!(target_family = "wasm") {
             return;
         }
         let workers = std::thread::available_parallelism()

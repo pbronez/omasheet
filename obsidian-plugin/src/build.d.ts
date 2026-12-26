@@ -22,3 +22,7 @@ declare module "*/omasheet_obsidian_engine.js" {
   }
   export function start(module: WebAssembly.Module): Exports;
 }
+/** The app, linked by Emscripten: `npm run sheet`. */
+declare module "*/build/sheet.js" {
+  export default function start(config: object): Promise<object>;
+}

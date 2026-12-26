@@ -56,3 +56,10 @@ table.omx-sheet.omx-sheet td.omx-culprit { color: var(--text-error); text-decora
 .print .omx-part { margin-right: 0; overflow: visible; }
 .print .omx-chip { padding: 0; background: none; }
 .print .omx-edit, .print .omx-more button { display: none; }
+
+/* The full plugin's sheet, which Qt draws, filling the tab. */
+.workspace-leaf-content[data-type="omasheet-sheet"] .view-content.omasheet-sheet { padding: 0; overflow: hidden; position: relative; }
+.omasheet-screen { position: absolute; inset: 0; }
+.omasheet-loading { position: absolute; inset: 0; display: grid; place-content: center; color: var(--text-muted); background: var(--background-primary); }
+.omasheet-data { display: grid; justify-items: center; align-content: center; height: 100%; }
+.omasheet-path { width: 100%; }

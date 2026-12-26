@@ -5,6 +5,7 @@
 //! to comes from the same place.
 
 use std::path::PathBuf;
+#[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -218,7 +219,12 @@ fn font_base_size(text: &str) -> Option<u32> {
     found
 }
 
+/// In a browser there is no desktop to follow.
+#[cfg(target_family = "wasm")]
+pub fn watch(_changed: impl Fn() -> bool + Send + 'static) {}
+
 /// Call `changed` each time the Omarchy theme changes, until it gives false.
+#[cfg(not(target_family = "wasm"))]
 pub fn watch(changed: impl Fn() -> bool + Send + 'static) {
     use notify::Watcher;
 

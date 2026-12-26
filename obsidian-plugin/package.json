@@ -7,6 +7,7 @@
   "scripts": {
     "engine": "node build-engine.mjs",
     "engine:polars": "node build-engine-polars.mjs",
+    "sheet": "node build-sheet.mjs",
     "build": "node build.mjs",
     "check": "tsc -p .",
     "test": "node --test"

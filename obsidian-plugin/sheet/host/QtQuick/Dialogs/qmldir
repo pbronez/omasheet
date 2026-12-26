@@ -1,0 +1,2 @@
+module QtQuick.Dialogs
+FileDialog 1.0 FileDialog.qml

@@ -293,9 +293,15 @@ fn open(path: &Path) -> Result<File, String> {
 fn scan(path: &Path) -> Result<LazyFrame, String> {
     // The file is opened first so that a missing one is said to be missing
     // in the words `open` gives it, rather than in Polars'.
-    open(path)?;
-    LazyFrame::scan_parquet(PlRefPath::new(path.to_string_lossy()), Default::default())
-        .map_err(|e| e.to_string())
+    let file = open(path)?;
+    #[cfg(not(feature = "streaming"))]
+    let plan = ParquetReader::new(file).finish().map(|frame| frame.lazy());
+    #[cfg(feature = "streaming")]
+    let plan = {
+        drop(file);
+        LazyFrame::scan_parquet(PlRefPath::new(path.to_string_lossy()), Default::default())
+    };
+    plan.map_err(|e| e.to_string())
 }
 
 /// The sheet's rows, and a diagnostic for each way the text and the file
@@ -1594,6 +1600,7 @@ fn decimal_columns(frame: LazyFrame, types: &CsvTypes) -> LazyFrame {
 
 /// A reader of the CSV at `path`, with the types `schema` gives it, or
 /// worked out from every row where there is none.
+#[cfg(feature = "streaming")]
 fn csv_scan(path: &Path, schema: Option<SchemaRef>) -> Result<LazyFrame, String> {
     open(path)?;
     let reader = LazyCsvReader::new(PlRefPath::new(path.to_string_lossy())).with_has_header(true);
@@ -1607,12 +1614,34 @@ fn csv_scan(path: &Path, schema: Option<SchemaRef>) -> Result<LazyFrame, String>
     .map_err(|e| e.to_string())
 }
 
+/// The same, read whole at once.
+#[cfg(not(feature = "streaming"))]
+fn csv_scan(path: &Path, schema: Option<SchemaRef>) -> Result<LazyFrame, String> {
+    let options = CsvReadOptions::default()
+        .with_has_header(true)
+        .with_infer_schema_length(None)
+        .map_parse_options(|parse| parse.with_try_parse_dates(schema.is_none()))
+        .with_schema(schema);
+    options
+        .into_reader_with_file_handle(open(path)?)
+        .finish()
+        .map(|frame| frame.lazy())
+        .map_err(|e| e.to_string())
+}
+
 /// Write `frame` to `target` through a file beside it, renamed into place
 /// once whole, so that a copy half written is never read.
 fn sink_to(frame: LazyFrame, target: &Path, marks: Option<KeyValueMetadata>) -> Result<(), String> {
     let dir = target.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let partial = target.with_extension(format!("partial-{}", std::process::id()));
+    #[cfg(not(feature = "streaming"))]
+    let written = frame.collect().and_then(|mut whole| {
+        ParquetWriter::new(std::fs::File::create(&partial)?)
+            .with_key_value_metadata(marks)
+            .finish(&mut whole)
+    });
+    #[cfg(feature = "streaming")]
     let written = frame
         .sink(
             SinkDestination::File {

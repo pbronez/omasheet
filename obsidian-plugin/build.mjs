@@ -23,5 +23,6 @@ for (const [from, entry, to] of [[".", "src/main.ts", out], ["prototype", "proto
   });
   for (const f of ["manifest.json", "styles.css"]) copyFileSync(`${from}/${f}`, `${to}/${f}`);
 }
+if (!lite) copyFileSync("build/sheet.wasm.gz", `${out}/sheet.wasm.gz`);
 const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
 writeFileSync(`${out}/manifest.json`, JSON.stringify({ ...about, ...manifest }, null, 2) + "\n");
