@@ -907,6 +907,14 @@ const WIDE_WARNING: &str = "values too large/small for Polars Decimal128, click 
 impl qobject::File {
     /// Publish the document's state after it changed.
     fn refresh(mut self: Pin<&mut Self>, status: &str) {
+        self.as_mut().tell(status);
+        let next = self.rust().revision.wrapping_add(1);
+        self.as_mut().set_revision(next);
+    }
+
+    /// What is around the sheets: whether there is something to save, to undo
+    /// and to say.
+    fn tell(mut self: Pin<&mut Self>, status: &str) {
         let (modified, can_undo, can_redo) = {
             let rust = self.rust();
             (
@@ -927,9 +935,7 @@ impl qobject::File {
             status
         };
         self.as_mut().set_status(QString::from(status));
-        self.as_mut().show_rates();
-        let next = self.rust().revision.wrapping_add(1);
-        self.as_mut().set_revision(next);
+        self.show_rates();
     }
 
     fn set_path(mut self: Pin<&mut Self>, path: Option<PathBuf>) {
@@ -1250,8 +1256,14 @@ impl qobject::File {
             Ok(()) => {
                 self.as_mut().rust_mut().saved = text;
                 let message = format!("Saved {}", path.display());
+                let moved = self.rust().path.as_ref() != Some(&path);
                 self.as_mut().set_path(Some(path));
-                self.refresh(&message);
+                // Saved where it was, it looks as it did.
+                if moved {
+                    self.refresh(&message);
+                } else {
+                    self.tell(&message);
+                }
                 true
             }
             Err(e) => {

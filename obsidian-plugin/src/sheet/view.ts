@@ -1,10 +1,13 @@
 // A tab with the app's own window on an .omx file. Obsidian reads the file,
 // saves it and says when something else changed it, as for a note.
-import { Notice, TextFileView, type WorkspaceLeaf } from "obsidian";
+import { Notice, Platform, Scope, TextFileView, type WorkspaceLeaf } from "obsidian";
 import type { SheetApp, Tab } from "./app.ts";
 
 export const SHEET = "omasheet-sheet";
 let count = 0;
+
+// Shortcuts both have, for getting about: Obsidian keeps these, with its command palette.
+const OBSIDIANS = new Set(["n", "o", "p", "t", "w", "tab", ","]);
 
 export class SheetView extends TextFileView implements Tab {
   private sheets: SheetApp;
@@ -12,10 +15,17 @@ export class SheetView extends TextFileView implements Tab {
   private el?: HTMLElement;
   private shown?: string;
   private typing?: HTMLElement;
+  /** What the app has. Obsidian sets `data` before it asks for it to be shown. */
+  private text?: string;
 
   constructor(leaf: WorkspaceLeaf, sheets: SheetApp) {
     super(leaf);
     this.sheets = sheets;
+    this.scope = new Scope(this.app.scope);
+    this.scope.register(null, null, (e) => {
+      const mod = Platform.isMacOS ? e.metaKey : e.ctrlKey;
+      return mod && !e.altKey && OBSIDIANS.has(e.key.toLowerCase()) ? undefined : true;
+    });
   }
 
   getViewType() {
@@ -37,9 +47,8 @@ export class SheetView extends TextFileView implements Tab {
     const path = this.file?.path;
     if (!path) return;
     const known = this.shown === path;
-    const same = this.data === data && known;
-    this.data = data;
-    if (same) return;
+    if (known && this.text === data) return;
+    this.text = data;
     if (known) return this.sheets.changed(this.tabId, data);
     this.leave();
     this.shown = path;
@@ -61,8 +70,8 @@ export class SheetView extends TextFileView implements Tab {
 
   /** The app has saved. */
   wrote(text: string) {
-    if (text === this.data) return;
-    this.data = text;
+    if (text === this.text) return;
+    this.data = this.text = text;
     this.requestSave();
   }
 

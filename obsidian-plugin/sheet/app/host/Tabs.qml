@@ -50,8 +50,10 @@ QtObject {
         if (!it) return;
         delete open[id];
         if (it.file.modified && it.file.filePath.length > 0) it.file.save();
+        // The window goes first: it reads the file until it is gone.
+        it.window.visible = false;
         it.window.destroy();
-        Qt.callLater(function() { it.file.destroy(); });
+        it.file.destroy(1000);
     }
     // Another program, or Obsidian's own sync, wrote the file.
     function changed(id) {

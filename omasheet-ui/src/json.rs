@@ -177,6 +177,15 @@ fn cell_rows(out: &mut String, rows: &[Vec<CellSnap>]) {
     });
 }
 
+/// More rows than this and the window asks for a sheet's rows a page at a time.
+/// In a browser its code runs many times slower than on a desktop, where the
+/// rows of every sheet the file's text holds are handed over whole.
+const HANDED_ROWS: usize = if cfg!(target_family = "wasm") {
+    1000
+} else {
+    usize::MAX
+};
+
 /// Cells are `{d: display, s: source, t: the type of a number, n: numeric, f: formula, e: error,
 /// w: a warning, where the value is not quite what was asked for, x: the value in full when the display is shortened, h: text that is
 /// Markdown as HTML}`.
@@ -220,9 +229,10 @@ pub fn snapshot(snap: &Snapshot) -> String {
                 c.declared
             ));
         });
+        let paged = t.paged || t.rows.len() > HANDED_ROWS;
         out.push_str(&format!(
-            ",\"nrows\":{},\"paged\":{},\"sampled\":{},\"tree\":{}",
-            t.nrows, t.paged, t.sampled, t.tree
+            ",\"nrows\":{},\"paged\":{paged},\"sampled\":{},\"tree\":{}",
+            t.nrows, t.sampled, t.tree
         ));
         for (key, blocks) in [("rowBlocks", &t.row_outline), ("colBlocks", &t.col_outline)] {
             out.push_str(&format!(",\"{key}\":"));
@@ -242,7 +252,7 @@ pub fn snapshot(snap: &Snapshot) -> String {
             out.push_str(&s.bits().to_string())
         });
         out.push_str(",\"rows\":");
-        cell_rows(out, &t.rows);
+        cell_rows(out, if paged { &[] } else { &t.rows });
         out.push('}');
     });
     out.push_str(",\"consts\":");

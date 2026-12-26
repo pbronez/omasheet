@@ -21,7 +21,7 @@ export class DataView extends FileView {
     const box = this.contentEl.createDiv("omasheet-data");
     box.createEl("p", { text: `${file.name}, ${Math.max(1, Math.round(file.stat.size / 1000)).toLocaleString()} kB` });
     const button = box.createEl("button", { text: "Open as a sheet", cls: "mod-cta" });
-    button.onclick = () => void this.sheets.importFile(file);
+    button.onclick = () => void this.sheets.importFile(file, this.leaf);
     box.createEl("p", { text: "Makes an .omx file beside it. This file stays as it is.", cls: "setting-item-description" });
   }
   async onUnloadFile() {

@@ -10,7 +10,16 @@ qt_add_resources(omasheet host PREFIX "/host" BASE host FILES
   host/Tabs.qml host/QtQuick/Dialogs/qmldir host/QtQuick/Dialogs/FileDialog.qml)
 target_link_libraries(omasheet PRIVATE ${RUST_LIB}
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg)
-qt_import_qml_plugins(omasheet PATH_TO_SCAN ${CMAKE_CURRENT_SOURCE_DIR}/qml)
+
+# The QML modules the app imports, but for Qt's own dialogs: host/ has others in
+# their place, which are not found if Qt's are linked in. The app's QML is out
+# of this folder so that it is not looked through as it is.
+file(READ ../qml/Main.qml main)
+string(REPLACE "import QtQuick.Dialogs" "// " main "${main}")
+file(WRITE ${CMAKE_BINARY_DIR}/imports/Main.qml "${main}")
+set_property(TARGET omasheet APPEND PROPERTY QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS ${CMAKE_BINARY_DIR}/imports)
+qt_import_qml_plugins(omasheet)
+
 target_link_options(omasheet PRIVATE
   -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=64MB -sSTACK_SIZE=5MB
   -sFORCE_FILESYSTEM=1

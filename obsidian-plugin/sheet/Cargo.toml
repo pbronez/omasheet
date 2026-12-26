@@ -34,8 +34,18 @@ cxx-qt-build = { version = "0.10", features = ["link_qt_object_files"] }
 strip = true
 lto = "fat"
 codegen-units = 1
-opt-level = "s"
+opt-level = 3
 panic = "abort"
+
+# Small, but for what calculates.
+[profile.release.package."*"]
+opt-level = "s"
+[profile.release.package.omasheet-engine]
+opt-level = 3
+[profile.release.package.omasheet-omx]
+opt-level = 3
+[profile.release.package.siquant]
+opt-level = 3
 
 [patch.crates-io]
 polars-async = { path = "patched/polars-async-0.55.2" }

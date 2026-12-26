@@ -3,9 +3,9 @@
 The full plugin's sheet view is the Omasheet app itself, compiled to WebAssembly: `omasheet-ui`'s `Main.qml` and `file.rs`, unchanged, with Polars and every import and export. This folder holds only what joins it to Obsidian.
 
 - `Cargo.toml`, `lib.rs`, `build.rs`: the app's Rust as a static library. `src` and `qml` are links into `omasheet-ui`.
-- `main.cpp`, `CMakeLists.txt`: the program around it, and the functions the plugin calls.
-- `host/Tabs.qml`: one window of the app for each tab. All tabs share one running copy.
-- `host/QtQuick/Dialogs/`: stands in for Qt's file dialog, and asks Obsidian instead.
+- `app/`: the program around it, and the functions the plugin calls.
+- `app/host/Tabs.qml`: one window of the app for each tab. All tabs share one running copy.
+- `app/host/QtQuick/Dialogs/`: stands in for Qt's file dialog, and asks Obsidian instead.
 - `../src/sheet/`: the plugin's side. `disk.ts` shows the vault to the app as a folder, `/vault`.
 
 ## Building it

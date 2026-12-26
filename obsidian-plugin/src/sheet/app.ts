@@ -1,6 +1,6 @@
 // The Omasheet app, compiled to WebAssembly: one for all the tabs, started with
-// the first of them. sheet/main.cpp has the other side of what is called here.
-import { type App, Notice, TFile } from "obsidian";
+// the first of them. sheet/app/main.cpp has the other side of what is called here.
+import { type App, Notice, TFile, type WorkspaceLeaf } from "obsidian";
 import start from "../../build/sheet.cjs";
 import { Disk, ROOT, type FS } from "./disk.ts";
 import { pickFile, pickName } from "./pick.ts";
@@ -169,7 +169,7 @@ export class SheetApp {
   }
 
   /** A workbook or a table of data becomes an .omx file beside it, as in the app. */
-  async importFile(file: TFile) {
+  async importFile(file: TFile, leaf?: WorkspaceLeaf) {
     await (this.started ??= this.start());
     const { vault, workspace } = this.app;
     const folder = file.parent?.path ?? "/";
@@ -191,7 +191,7 @@ export class SheetApp {
     if (notes) new Notice(notes, 10000);
     if (!ok) return;
     const made = vault.getAbstractFileByPath(path);
-    if (made instanceof TFile) await workspace.getLeaf("tab").openFile(made);
+    if (made instanceof TFile) await (leaf ?? workspace.getLeaf("tab")).openFile(made);
   }
 
   private free(folder: string, name: string) {

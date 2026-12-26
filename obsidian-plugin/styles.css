@@ -60,6 +60,8 @@ table.omx-sheet.omx-sheet td.omx-culprit { color: var(--text-error); text-decora
 /* The full plugin's sheet, which Qt draws, filling the tab. */
 .workspace-leaf-content[data-type="omasheet-sheet"] .view-content.omasheet-sheet { padding: 0; overflow: hidden; position: relative; }
 .omasheet-screen { position: absolute; inset: 0; }
+/* Obsidian's status bar floats over the corner of the tab. */
+body:not(.is-mobile) .omasheet-screen { bottom: var(--status-bar-height, 26px); }
 .omasheet-loading { position: absolute; inset: 0; display: grid; place-content: center; color: var(--text-muted); background: var(--background-primary); }
 .omasheet-data { display: grid; justify-items: center; align-content: center; height: 100%; }
 .omasheet-path { width: 100%; }

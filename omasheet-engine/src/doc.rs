@@ -3203,8 +3203,16 @@ impl Document {
     /// front end knows and the text does not: a document is re-read from
     /// its own text, and what a `table` names is beside the file.
     pub fn set_base(&mut self, dir: impl Into<std::path::PathBuf>) {
-        self.base = Some(dir.into());
-        self.rebuild();
+        let dir = dir.into();
+        // Saving names the folder anew each time, and calculates nothing.
+        if self.base.as_ref() == Some(&dir) {
+            return;
+        }
+        self.base = Some(dir);
+        // Only a table's rows are found by it.
+        if self.ast().sheets.iter().any(|d| d.source.is_some()) {
+            self.rebuild();
+        }
     }
 
     /// Page a sheet of more than `rows` rows the text does not hold, in
@@ -7081,16 +7089,20 @@ impl Document {
 
         // A cell that does not fit its column says so, and what the column
         // takes, written the way the user types it.
-        for sheet in &program.sheets {
+        let any_misfit = diags.iter().any(|d| d.message.ends_with("` literal"));
+        for sheet in program.sheets.iter().filter(|_| any_misfit) {
             let Some(decl) = ast.sheets.iter().find(|d| d.name == sheet.name) else {
                 continue;
             };
             for (cell, col) in decl.rows.iter().flat_map(|row| row.iter().zip(&sheet.cols)) {
-                let hint = entry_hint(&self.style, &col.ty.to_string());
                 let misfits = diags
                     .iter_mut()
                     .filter(|d| d.span == cell.span && d.message.ends_with("` literal"));
-                for d in misfits.filter(|_| !hint.is_empty()) {
+                for d in misfits {
+                    let hint = entry_hint(&self.style, &col.ty.to_string());
+                    if hint.is_empty() {
+                        continue;
+                    }
                     d.message = format!(
                         "column `{}` is `{}` and cannot hold `{}`",
                         col.name, col.ty, cell.text

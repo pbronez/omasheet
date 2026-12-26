@@ -36,7 +36,7 @@ if (!existsSync(patched)) {
 const env = { ...process.env, QMAKE: `${qt}/bin/qmake`, CXXFLAGS_wasm32_unknown_emscripten: "-DRUST_CXX_NO_EXCEPTIONS" };
 run("cargo", ["build", "--release", "--target", "wasm32-unknown-emscripten", "--manifest-path", "sheet/Cargo.toml", "--target-dir", target], { env });
 const lib = `${process.cwd()}/${target}/wasm32-unknown-emscripten/release/libomasheet_sheet.a`.replace(`${process.cwd()}//`, "/");
-run(`${qt}/bin/qt-cmake`, ["-GNinja", "-S", "sheet", "-B", "build/sheet", "-DCMAKE_BUILD_TYPE=MinSizeRel", `-DRUST_LIB=${lib}`]);
+run(`${qt}/bin/qt-cmake`, ["-GNinja", "-S", "sheet/app", "-B", "build/sheet", "-DCMAKE_BUILD_TYPE=MinSizeRel", `-DRUST_LIB=${lib}`]);
 run("cmake", ["--build", "build/sheet"]);
 copyFileSync("build/sheet/omasheet.js", "build/sheet.cjs");
 writeFileSync("build/sheet.wasm.gz", gzipSync(readFileSync("build/sheet/omasheet.wasm"), { level: 9 }));
