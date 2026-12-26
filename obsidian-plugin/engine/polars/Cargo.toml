@@ -1,0 +1,34 @@
+# The engine of the plugin with Polars in it, an experiment that nothing here
+# uses: see docs/research/polars-in-obsidian.md. Build it with
+# `npm run engine:polars`, which makes the patched crates named below.
+[package]
+name = "omasheet-obsidian-engine-polars"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "omasheet_obsidian_engine"
+path = "../src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+omasheet-md = { path = "../../../omasheet-md", default-features = false, features = ["columnar"] }
+omasheet-engine = { path = "../../../omasheet-engine", default-features = false }
+siquant = { path = "../../../vendor/siquant" }
+# The clock and the time zones, which a browser has no files for.
+jiff = { version = "1", features = ["js", "tzdb-bundle-always"] }
+
+[workspace]
+
+[profile.release]
+strip = true
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[patch.crates-io]
+polars-async = { path = "patched/polars-async-0.55.2" }
+polars-core = { path = "patched/polars-core-0.55.2" }
+polars-io = { path = "patched/polars-io-0.55.2" }
