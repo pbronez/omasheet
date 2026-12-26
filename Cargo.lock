@@ -2066,6 +2066,7 @@ dependencies = [
  "omasheet-omx",
  "omasheet-plot",
  "polars",
+ "polars-io",
  "regex",
  "rust_xlsxwriter",
  "serde",
@@ -2084,6 +2085,7 @@ dependencies = [
  "omasheet-engine",
  "omasheet-md",
  "polars",
+ "polars-io",
  "rust_xlsxwriter",
  "serde_json",
  "siquant",
@@ -2518,6 +2520,7 @@ dependencies = [
  "crossbeam-queue",
  "fast-float2",
  "fastrand",
+ "flate2",
  "fs4",
  "futures",
  "glob",
@@ -2550,6 +2553,7 @@ dependencies = [
  "simdutf8",
  "tokio",
  "zmij",
+ "zstd",
 ]
 
 [[package]]
