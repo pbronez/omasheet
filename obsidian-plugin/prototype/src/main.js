@@ -4,9 +4,9 @@ import { Plugin, PluginSettingTab, Setting, Platform, Notice, MarkdownView, Mark
 import { EditorView, Decoration, WidgetType, keymap } from "@codemirror/view";
 import { StateField, StateEffect, EditorState, Prec, Transaction } from "@codemirror/state";
 import { gunzipSync } from "fflate";
-import * as glue from "../build/omasheet_obsidian_engine.js";
-import packed from "../build/engine.b64";
-import rates from "../build/rates.json";
+import * as glue from "../../build/omasheet_obsidian_engine.js";
+import packed from "../../build/engine.b64";
+import rates from "../../build/rates.json";
 import { money as moneyText, isBrief, isCurrency, isOmx, separators } from "./money.js";
 import { convert, emptyLike, mixesMoney, parse, readAmount, readNumber, unitsBeside, unitsIn, write } from "./fields.js";
 
