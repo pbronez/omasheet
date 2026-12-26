@@ -1,6 +1,6 @@
 # Omasheet in Obsidian (prototype)
 
-A plugin that calculates `omx` blocks and `{{ }}` values inside Obsidian notes, on a computer and on a phone. It is a prototype for deciding how the plugin should work, not something to rely on yet. The code will be rewritten once that is settled.
+A plugin that calculates `omx` blocks and `{{ }}` values inside Obsidian notes, on a computer and on a phone. It is a prototype for deciding how the plugin should work, not something to rely on yet. That is settled now, and the [spec for the first version](../docs/obsidian-plugin-spec.md) says how the code will be rewritten.
 
 It is for [Make an Obsidian Plugin](https://github.com/librasteve/omasheet/issues/2). The [situation document](../docs/research/obsidian-situation.md) explains the choices behind it.
 
