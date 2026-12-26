@@ -1,0 +1,128 @@
+What Polars 0.55.2, as published on crates.io, needs to compile and run for
+wasm32-unknown-unknown without its `parquet` and `csv` features: no network, no
+files and no other threads in Tokio. Applied by build-engine-polars.mjs.
+
+--- a/polars-async-0.55.2/Cargo.toml
++++ b/polars-async-0.55.2/Cargo.toml
+@@ -73,9 +73,8 @@
+ [dependencies.tokio]
+ version = "1.44"
+ features = [
+-    "rt-multi-thread",
++    "rt",
+     "sync",
+-    "net",
+     "time",
+ ]
+ default-features = false
+--- a/polars-async-0.55.2/src/lib.rs
++++ b/polars-async-0.55.2/src/lib.rs
+@@ -14,6 +14,14 @@
+ }
+ 
+ impl RuntimeManager {
++    // One thread: what is spawned here runs inside `block_on`.
++    #[cfg(target_family = "wasm")]
++    fn new() -> Self {
++        let rt = Builder::new_current_thread().build().unwrap();
++        Self { rt }
++    }
++
++    #[cfg(not(target_family = "wasm"))]
+     fn new() -> Self {
+         let n_threads = std::env::var("POLARS_ASYNC_THREAD_COUNT")
+             .map(|x| x.parse::<usize>().expect("integer"))
+@@ -59,6 +67,9 @@
+         if THREAD_SPAWNED_BY_POLARS_EXECUTOR.get() {
+             executor::block_in_place(f)
+         } else {
++            #[cfg(target_family = "wasm")]
++            return f();
++            #[cfg(not(target_family = "wasm"))]
+             tokio::task::block_in_place(f)
+         }
+     }
+@@ -78,6 +89,9 @@
+         if THREAD_SPAWNED_BY_POLARS_EXECUTOR.get() {
+             executor::block_in_place(|| self.rt.block_on(future))
+         } else {
++            #[cfg(target_family = "wasm")]
++            return self.rt.block_on(future);
++            #[cfg(not(target_family = "wasm"))]
+             tokio::task::block_in_place(|| self.rt.block_on(future))
+         }
+     }
+@@ -111,6 +125,9 @@
+         F: FnOnce() -> R + Send + 'static,
+         R: Send + 'static,
+     {
++        #[cfg(target_family = "wasm")]
++        return self.rt.spawn(async move { f() });
++        #[cfg(not(target_family = "wasm"))]
+         self.rt.spawn_blocking(f)
+     }
+ }
+--- a/polars-core-0.55.2/Cargo.toml
++++ b/polars-core-0.55.2/Cargo.toml
+@@ -372,11 +372,9 @@
+ [dependencies.tokio]
+ version = "1.44"
+ features = [
+-    "fs",
+-    "net",
+-    "rt-multi-thread",
+-    "time",
++    "rt",
+     "sync",
++    "time",
+ ]
+ default-features = false
+ 
+--- a/polars-core-0.55.2/src/runtime.rs
++++ b/polars-core-0.55.2/src/runtime.rs
+@@ -150,6 +150,12 @@
+     /// moving it to a different thread.
+     ///
+     /// If this thread isn't a rayon thread this simply calls f directly.
++    #[cfg(target_family = "wasm")]
++    pub fn block_on<R: Send, F: FnOnce() -> R + Send>(&self, f: F) -> R {
++        f()
++    }
++
++    #[cfg(not(target_family = "wasm"))]
+     pub fn block_on<R: Send, F: FnOnce() -> R + Send>(&self, f: F) -> R {
+         if THREAD_POOL.current_thread_index().is_some() {
+             let (send, recv) = sync_channel(1);
+--- a/polars-io-0.55.2/src/utils/byte_source.rs
++++ b/polars-io-0.55.2/src/utils/byte_source.rs
+@@ -38,6 +38,11 @@
+         path: &Path,
+         _cloud_options: Option<&CloudOptions>,
+     ) -> PolarsResult<Self> {
++        #[cfg(target_family = "wasm")]
++        let file = Arc::new(
++            std::fs::File::open(path).map_err(|err| _limit_path_len_io_err(path, err))?,
++        );
++        #[cfg(not(target_family = "wasm"))]
+         let file = Arc::new(
+             tokio::fs::File::open(path)
+                 .await
+--- a/polars-io-0.55.2/src/utils/mkdir.rs
++++ b/polars-io-0.55.2/src/utils/mkdir.rs
+@@ -14,6 +14,9 @@
+ }
+ 
+ pub async fn tokio_mkdir_recursive(path: &PlRefPath) -> io::Result<()> {
++    #[cfg(target_family = "wasm")]
++    return mkdir_recursive(path);
++    #[cfg(not(target_family = "wasm"))]
+     if !path.has_scheme() {
+         tokio::fs::DirBuilder::new()
+             .recursive(true)
+@@ -24,5 +27,6 @@
+             .await?;
+     }
+ 
++    #[cfg(not(target_family = "wasm"))]
+     Ok(())
+ }

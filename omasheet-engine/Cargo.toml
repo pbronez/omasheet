@@ -7,12 +7,23 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["columnar"]
-# Polars, and with it `table` sheets over Parquet, CSV, XLSX and JSON files,
-# the lowering of whole columns, and the editable `Document`. Without it every
-# sheet is calculated row by row, which is all a target Polars does not
-# compile for (wasm32-unknown-unknown) can do.
-columnar = ["dep:polars", "dep:calamine", "dep:serde", "dep:wkb", "dep:geo-traits"]
+default = ["files"]
+# Polars, for the lowering of whole columns. Without it every sheet is
+# calculated row by row, with the same results. For wasm32-unknown-unknown
+# Polars has to be patched: see `docs/research/polars-in-obsidian.md`.
+columnar = ["dep:polars"]
+# `view` sheets over Parquet, CSV, XLSX and JSON files, and the editable
+# `Document`. Without it a sheet over a file is refused with a diagnostic.
+files = [
+    "columnar",
+    # A big CSV is read through a Parquet copy (open-a-big-csv D153).
+    "polars/parquet",
+    "polars/csv",
+    "dep:calamine",
+    "dep:serde",
+    "dep:wkb",
+    "dep:geo-traits",
+]
 
 [dependencies]
 omasheet-omx.workspace = true

@@ -67,7 +67,8 @@ Copy `dist/omasheet-lite/` into `.obsidian/plugins/` of a vault you can afford t
 - `src/reading.ts`: finds what Obsidian has drawn of a note and puts results in its place. `src/find.ts` says which result belongs where.
 - `src/draw.ts`: draws a block or a value.
 - `test/`: tests of all but the drawing.
-- `omasheet-engine` and `omasheet-md` have a `columnar` feature, on by default, that holds everything needing Polars. The plugin turns it off.
+- `omasheet-engine` and `omasheet-md` have two features, both on by default: `columnar` calculates with Polars, and `files` reads other files. The lite version turns both off.
+- `engine/polars/`: the same engine with Polars, built with `npm run engine:polars`. It is a start for the full version, which can't load it yet. See [what it found](../docs/research/polars-in-obsidian.md).
 
 ## The engine
 
